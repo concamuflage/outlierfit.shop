@@ -34,6 +34,8 @@ type OrderInvoiceRow = {
   shipping_usd: unknown;
   total_usd: unknown;
   promotion_code: unknown;
+  referral_code: unknown;
+  has_referral_benefits: unknown;
   discount_amount: unknown;
   discount_currency: unknown;
   paid_amount: unknown;
@@ -67,7 +69,7 @@ type OrderInvoiceItemRow = {
 
 // Fetches and constructs the full invoice payload for a specific order and user
 // Combines order details, payment info, shipping data, and line items
-/** Builds an owned invoice using the order delivery snapshot, e.g. USPS, without a rate-table join. */
+/** Builds an owned invoice including its consumed referral code; e.g. $34.99 + $8.95 - $5 = $38.94. */
 export async function getInvoicePayloadForOrder(userId: number, orderId: number): Promise<InvoicePayload | null> {
   // Query main order + payment + address data
   const orderResult = await pool.query<OrderInvoiceRow>(
@@ -79,8 +81,10 @@ export async function getInvoicePayloadForOrder(userId: number, orderId: number)
         o.shipping_usd,
         o.total_usd,
         p.promotion_code,
-        p.discount_amount,
-        p.discount_currency,
+        rc.code AS referral_code,
+        (rc.id IS NOT NULL) AS has_referral_benefits,
+        COALESCE(p.discount_amount, rc.discount_cents + rc.credit_cents) AS discount_amount,
+        COALESCE(p.discount_currency, CASE WHEN rc.id IS NOT NULL THEN 'usd' END) AS discount_currency,
         p.amount AS paid_amount,
         o.paid_at,
         u.email AS customer_email,
@@ -114,6 +118,7 @@ export async function getInvoicePayloadForOrder(userId: number, orderId: number)
         ORDER BY paid_at DESC NULLS LAST, created_at DESC
         LIMIT 1
       ) p ON TRUE
+      LEFT JOIN referral_checkouts rc ON rc.order_id = o.id AND rc.user_id = o.user_id AND rc.state = 'consumed'
       WHERE o.id = $1
         AND o.user_id = $2
       LIMIT 1
@@ -137,6 +142,8 @@ export async function getInvoicePayloadForOrder(userId: number, orderId: number)
   const paidTotalUsd =
     discountCurrency === "usd" && row.paid_amount != null
       ? toNumber(row.paid_amount) / 100
+      // Referral totals are already net; the payment row may not yet be linked during webhook finalization.
+      : row.has_referral_benefits === true ? toNumber(row.total_usd)
       : Math.max(0, toNumber(row.total_usd) - discountAmountUsd);
 
   // Query order line items (products, variants, quantity, pricing)
@@ -173,6 +180,7 @@ export async function getInvoicePayloadForOrder(userId: number, orderId: number)
     shippingUsd: toNumber(row.shipping_usd),
     totalUsd: paidTotalUsd,
     promotionCode: row.promotion_code ? String(row.promotion_code) : null,
+    referralCode: row.referral_code ? String(row.referral_code) : null,
     discountAmountUsd,
     discountCurrency,
     // Map DB item rows into invoice line items

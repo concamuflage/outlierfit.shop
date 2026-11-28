@@ -3,7 +3,7 @@ import { expect } from "@playwright/test";
 import type { Product, Sandbox, Account } from "./sandbox";
 
 
-/** Creates the same two-item order fixture Java uses, but owned by a unique account and catalog variant. */
+/** Creates a private order fixture with separate shipping and billing addresses. */
 export async function checkoutFixture(sandbox: Sandbox, account: Account) {
   const product = await sandbox.product();
   const shipping = await sandbox.address(account, "shipping", "PW Shipping", true);
@@ -40,7 +40,7 @@ export async function assertOrder(request: APIRequestContext, order: { id: numbe
 }
 
 
-/** Preserves every invoice metadata, address, and item assertion from OrdersApiSteps.java. */
+/** Checks invoice metadata, both addresses, and item totals, e.g. two units at the fixture's price. */
 export async function assertInvoice(request: APIRequestContext, order: { id: number; invoiceNumber: string }, product: Product, account: Account) {
   const response = await request.get(`/api/profile/orders/${order.id}/invoice`);
   expect(response.status()).toBe(200);

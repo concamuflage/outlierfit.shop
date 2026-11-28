@@ -14,6 +14,9 @@ export type CheckoutOrderItem = {
 };
 
 export type CheckoutOrderPayload = {
+  referralReservationId?: string;
+  referralDiscountCents?: number;
+  referralCreditCents?: number;
   subtotalUsd: number;
   shippingUsd: number;
   totalUsd: number;
@@ -128,6 +131,7 @@ export function expectedStripeAmountCents(payload: CheckoutOrderPayload) {
   return itemsCents + Math.round(Number(payload.shippingUsd) * 100);
 }
 
+/** Validates Stripe's gross and net cents, e.g. $43.94 gross less $5 referral must charge exactly $38.94. */
 export function assertStripePaymentMatchesCheckoutPayload({
   payload,
   checkoutSession,
@@ -155,6 +159,13 @@ export function assertStripePaymentMatchesCheckoutPayload({
     throw new Error("Stripe checkout session is missing the paid total.");
   }
 
+  if (payload.referralReservationId) {
+    const discount = Number(payload.referralDiscountCents ?? 0) + Number(payload.referralCreditCents ?? 0);
+    if (checkoutSession.total_details?.amount_discount !== discount || finalStripeAmount !== expectedAmount - discount) {
+      throw new Error("Stripe referral discount does not match the reserved benefits.");
+    }
+  }
+
   if (receivedAmount != null && receivedAmount !== finalStripeAmount) {
     throw new Error("Stripe received amount does not match the checkout total.");
   }
@@ -166,13 +177,20 @@ export function parseVariantId(cartItemId: string) {
   return Number.isInteger(variantId) && variantId > 0 ? variantId : null;
 }
 
-/** Validates address IDs and monetary snapshots without obsolete rate IDs or package weights. */
+/** Validates snapshots including optional reserved cents, e.g. a referral discount must be exactly 500 cents. */
 export function isValidCheckoutOrderPayload(payload: unknown): payload is CheckoutOrderPayload {
   if (!payload || typeof payload !== "object") {
     return false;
   }
 
   const candidate = payload as Record<string, unknown>;
+  if (candidate.referralReservationId != null) {
+    if (typeof candidate.referralReservationId !== "string" || !/^[a-f0-9-]{36}$/i.test(candidate.referralReservationId)) return false;
+    const discount = candidate.referralDiscountCents;
+    const credit = candidate.referralCreditCents;
+    if ((discount !== 0 && discount !== 500) || typeof credit !== "number" || !Number.isSafeInteger(credit) || credit < 0
+      || discount + credit > Math.round(Number(candidate.subtotalUsd) * 100)) return false;
+  }
   if (typeof candidate.shippingMethod !== "string" || !candidate.shippingMethod.trim()) {
     return false;
   }
@@ -831,6 +849,7 @@ export function readStripeCustomerId(
  * For example, purchasing 2 units changes inventory from 4 to 2; a duplicate webhook leaves it at 2.
  * Only Stripe payments require a saved Stripe session; dev mock payments use their own reference.
  * Insufficient stock rolls back local order writes; it does not reverse an already captured Stripe payment.
+ * Referral reward creation and credit consumption share this transaction, so duplicate webhooks cannot issue $5 twice.
  */
 export async function finalizePaidOrder({
   userId,
@@ -873,6 +892,8 @@ export async function finalizePaidOrder({
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [paymentReference]);
+    // Serialize every paid order for a buyer, including orders without referrals, when checking first-order eligibility.
+    await client.query("SELECT pg_advisory_xact_lock(71028, $1::integer)", [userId]);
 
     const existingOrderResult = await client.query<ExistingOrderRow>(
       `
@@ -1026,6 +1047,10 @@ export async function finalizePaidOrder({
     );
 
     const orderId = Number(orderInsertResult.rows[0].id);
+    if (payload.referralReservationId) {
+      const { consumeReferral } = await import("@/lib/server/referrals");
+      await consumeReferral(client, userId, paymentReference, orderId, payload.referralReservationId);
+    }
     const persistedPaidAt = new Date(orderInsertResult.rows[0].paid_at);
     const invoiceDatePrefix = createInvoiceNumber(persistedPaidAt);
     const invoiceDayBounds = getUtcDayBounds(persistedPaidAt);

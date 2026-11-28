@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useCart } from "@/components/cart/CartContext";
+import ReferralPanel from "@/components/referrals/ReferralPanel";
 
 type Measurement = {
   id: number;
@@ -87,7 +88,7 @@ type OrderRecord = {
   createdAt: string | null;
 };
 
-type ProfileSection = "overview" | "measurements" | "shipping" | "billing" | "orders";
+type ProfileSection = "overview" | "measurements" | "shipping" | "billing" | "orders" | "referrals";
 type MeasurementFormErrors = Partial<Record<keyof MeasurementForm, string>>;
 type AddressFormErrors = Partial<Record<keyof AddressForm, string>>;
 const US_STATES = [
@@ -642,6 +643,7 @@ function UpperBodyLengthInstructions() {
  * Numeric inputs stay compact, e.g. a 160px maximum width rather than filling the whole grid column.
  * Measurement fields form stacked rows with labels on the left and inputs on the right.
  * Desktop label columns stop at 224px with a 12px gap, keeping inputs close to their titles.
+ * The Referrals section mounts its own data panel, e.g. selecting it loads /api/referrals.
  */
 export default function ProfilePageClient({
   initialSection = "overview",
@@ -981,6 +983,7 @@ export default function ProfilePageClient({
   const navigationItems: Array<{ id: ProfileSection; label: string; detail: string }> = [
     { id: "overview", label: "Profile", detail: "Name and account email" },
     { id: "orders", label: "Orders", detail: "Past purchases and invoices" },
+    { id: "referrals", label: "Referrals", detail: "Referral code and store credit" },
     { id: "measurements", label: "Measurements", detail: "Body sizing and fit data" },
     { id: "shipping", label: "Shipping Addresses", detail: "Up to two delivery addresses" },
     { id: "billing", label: "Billing Addresses", detail: "Payment and invoice addresses" },
@@ -1014,6 +1017,8 @@ export default function ProfilePageClient({
               ))}
             </nav>
           </aside>
+
+          {activeSection === "referrals" ? <ReferralPanel /> : null}
 
           {activeSection === "overview" ? (
             <section className="rounded-[2rem] border border-zinc-200 bg-white px-5 py-5 shadow-sm sm:px-8 sm:py-6">

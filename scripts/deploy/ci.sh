@@ -30,7 +30,7 @@ case "$action" in
     npm prune --omit=dev
     tar --exclude=.git --exclude='.env*' --exclude=.local --exclude=.next/cache \
       --exclude=public/products/levis/000VT-0000/passport.png \
-      --exclude=playwright-tests --exclude=test/ui/target --exclude=.deploy-artifact.tar.gz \
+      --exclude=playwright-tests --exclude=.deploy-artifact.tar.gz \
       -czf /var/tmp/outlierfit-"$sha".tar.gz .
     ;;
   deploy)

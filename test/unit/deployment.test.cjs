@@ -17,7 +17,7 @@ test('Jenkins installs FFmpeg after package dependencies before either browser s
   }
 });
 
-/** Ensures production uses safe tagged Gherkin features, not the removed standalone or Java smoke runners. */
+/** Ensures production runs its read-only tagged Playwright features before finalization. */
 test('production promotion runs only production-safe Playwright smoke features before finalization', () => {
   const root = path.resolve(__dirname, '../..');
   const pipeline = fs.readFileSync(path.join(root, 'Jenkinsfile'), 'utf8');
@@ -77,7 +77,7 @@ test('Playwright regression is pinned to staging test mode and its tunneled data
   assert.throws(() => buildStagingRegressionEnv(runtime, {}, {}), /Gmail credentials/);
 });
 
-/** Ensures regression, rather than Java/smoke, gates staging publication; production's pipeline is a separate file. */
+/** Ensures staging runs Playwright regression before publishing the artifact for production. */
 test('staging deployment publishes artifacts only after the Playwright regression gate', () => {
   const root = path.resolve(__dirname, '../..');
   const pipeline = fs.readFileSync(path.join(root, 'Jenkinsfile.staging'), 'utf8');

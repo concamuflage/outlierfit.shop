@@ -6,8 +6,9 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getStripeCheckoutOrderStatus } from "@/lib/server/orderPayments";
+import { REFERRAL_COOKIE } from "@/lib/referrals";
 
-// POST handler invoked after client returns from Stripe Checkout
+/** Returns owned webhook-confirmed order details and clears first-order referral attribution after a successful payment. */
 export async function POST(request: Request) {
   // Require authenticated user
   const session = await getServerSession(authOptions);
@@ -64,12 +65,14 @@ export async function POST(request: Request) {
     }
 
     // Already completed: return stored order details
-    return NextResponse.json({
+    const response = NextResponse.json({
       status: "completed",
       orderId: status.orderId,
       invoiceNumber: status.invoiceNumber,
       paidAt: status.paidAt,
     });
+    response.cookies.delete(REFERRAL_COOKIE);
+    return response;
   } catch (error) {
     // Unexpected error while reading locally recorded checkout status.
     console.error("stripe checkout status error:", error);

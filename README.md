@@ -51,7 +51,7 @@ other projects. The pgAdmin entry is `OutlierFit Dev PostgreSQL 17.12`.
 
 The project-root `.env.local` is the only local configuration file. It contains
 app, database, Resend, Google, Stripe, storage, proxy and test-account settings.
-Next.js, standalone server helpers, Playwright and Java UI tests all use this
+Next.js, standalone server helpers, and Playwright all use this
 file. Process environment variables can still override settings in CI or production.
 Nested backend and test env files are no longer read. Keep `.env.local` out of Git.
 The `backend/` directory now contains server modules only, not a separate app.
@@ -84,15 +84,13 @@ flows and runs on Jenkins against `https://staging.outlierfit.shop`. Ordinary UI
 scenarios run in parallel with up to three workers. Email/payment scenarios, API
 tests, and support checks each use a separate single-worker project, with a total
 limit of three workers across the run. The combined report includes each test once.
-The old standalone UI smoke and Java auth runners no longer run in staging jobs.
 Build-time Node unit checks are unchanged. Production uses the separate
 `playwright.production.config.ts` and `features/production/smoke.feature`.
 Jenkins selects `@smoke` feature scenarios against `https://outlierfit.shop`,
 covering catalog/photos, product details, and shipping/returns. The config loads
 only production-safe steps, without DB fixtures or email/payment credentials;
 its browser fixture blocks state-changing requests. Existing signup/payment smoke
-tags remain available for staging, not live production. The standalone smoke
-script and Java auth/email smoke runner have been removed from deployment.
+tags remain available for staging, not live production.
 Production reports are archived under `playwright-report-production/` and
 `test-results-production/`, with JUnit results visible in the Jenkins build.
 `scripts/deploy/ci.sh staging regression` installs the test package, opens a

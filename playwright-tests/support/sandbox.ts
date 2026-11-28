@@ -93,7 +93,7 @@ export class Sandbox {
     return id as number;
   }
 
-  /** Seeds the same paid/unshipped order snapshot the Java API fixtures use, without submitting a payment. */
+  /** Seeds a paid, unshipped order for API checks without submitting a payment. */
   async order(account: Account, product: Product, shipping: number, billing: number) {
     const invoiceNumber = `PW-${randomUUID()}`;
     const id = (await this.db.query(

@@ -8,11 +8,14 @@ type OrderSummaryProps = {
   testIdPrefix?: string;
   legacySubtotalTestId?: string;
   title?: string;
+  discountCents?: number;
+  creditCents?: number;
 };
 
-/** Shows a flat US fee instead of weight/rate choices; $49.90 + $8.95 totals $58.85. */
+/** Shows quoted merchandise benefits without discounting shipping; $49.90 - $5 + $8.95 = $53.85. */
 export default function OrderSummary({
   subtotal, testIdPrefix, legacySubtotalTestId, title = "Order summary",
+  discountCents = 0, creditCents = 0,
 }: OrderSummaryProps) {
   return (
     <>
@@ -29,10 +32,22 @@ export default function OrderSummary({
           {formatUsd(DOMESTIC_SHIPPING_FEE_USD, 2)}
         </span>
       </div>
+      {discountCents > 0 ? (
+        <div className="mt-2 flex items-center justify-between text-sm">
+          <span className="text-zinc-600">Referral discount</span>
+          <span className="font-semibold text-zinc-900">-{formatUsd(discountCents / 100, 2)}</span>
+        </div>
+      ) : null}
+      {creditCents > 0 ? (
+        <div className="mt-2 flex items-center justify-between text-sm">
+          <span className="text-zinc-600">Store credit</span>
+          <span className="font-semibold text-zinc-900">-{formatUsd(creditCents / 100, 2)}</span>
+        </div>
+      ) : null}
       <div className="mt-2 flex items-center justify-between text-sm">
         <span className="text-zinc-600">Order total</span>
         <span data-testid={testIdPrefix ? `${testIdPrefix}-summary-order-total` : undefined} className="font-semibold text-zinc-900">
-          {formatUsd(subtotal + DOMESTIC_SHIPPING_FEE_USD, 2)}
+          {formatUsd(Math.max(0, subtotal - (discountCents + creditCents) / 100) + DOMESTIC_SHIPPING_FEE_USD, 2)}
         </span>
       </div>
     </>

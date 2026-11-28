@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import ItemsPanel from "@/components/cart/ItemsPanel";
 import OrderSummary from "@/components/cart/OrderSummary";
+import CheckoutReferral, { type ReferralSelection } from "@/components/referrals/CheckoutReferral";
 import { useCart } from "@/components/cart/CartContext";
 import { formatUsd } from "@/lib/formatters";
 import { DOMESTIC_SHIPPING_FEE_USD } from "@/lib/domestic-shipping";
@@ -414,7 +415,7 @@ function AddressEditor({
   );
 }
 
-/** Reviews domestic checkout with a flat fee; only shipping and billing addresses need selection. */
+/** Reviews addresses and quoted store credit; e.g. a $5 referral reduces merchandise, not shipping. */
 function CartPageContent() {
   const searchParams = useSearchParams();
   const opensCheckoutFromUrl = searchParams.get("checkout") === "1";
@@ -449,7 +450,24 @@ function CartPageContent() {
   const [highlightCheckoutReview, setHighlightCheckoutReview] = useState(opensCheckoutFromUrl);
   const [stripeCheckoutLoading, setStripeCheckoutLoading] = useState(false);
   const [stripeCheckoutError, setStripeCheckoutError] = useState<string | null>(null);
+  const [referral, setReferral] = useState<ReferralSelection>({
+    referralCode: "", useCredit: false, discountCents: 0, creditCents: 0, ready: false, subtotal,
+  });
   const checkoutReviewRef = useRef<HTMLElement | null>(null);
+
+  /** Keeps reports stable and ignores duplicates, e.g. two identical ready/no-benefit reports. */
+  const handleReferralChange = useCallback((selection: ReferralSelection) => {
+    setReferral((current) =>
+      current.referralCode === selection.referralCode && current.useCredit === selection.useCredit &&
+      current.discountCents === selection.discountCents && current.creditCents === selection.creditCents &&
+      current.ready === selection.ready && current.subtotal === selection.subtotal ? current : selection
+    );
+  }, []);
+  // A changed subtotal disables payment in this render, before the child's next report arrives.
+  const referralReady = referral.ready && referral.subtotal === subtotal;
+  const referralDiscountCents = referralReady ? referral.discountCents : 0;
+  const referralCreditCents = referralReady ? referral.creditCents : 0;
+  const netOrderTotal = Math.max(0, subtotal - (referralDiscountCents + referralCreditCents) / 100) + DOMESTIC_SHIPPING_FEE_USD;
 
   const shippingAddresses = profileData?.shippingAddresses ?? [];
   const billingAddresses = profileData?.billingAddresses ?? [];
@@ -469,8 +487,12 @@ function CartPageContent() {
       items.length > 0
   );
   
-  /** Starts checkout using address IDs; the server, not the browser, sets prices and the flat shipping fee. */
+  /** Sends fresh selections, including referralCode: "" after Clear; the server sets all final prices. */
   async function handleStripeCheckout() {
+    if (!referralReady || stripeCheckoutLoading) {
+      setStripeCheckoutError("Apply or refresh your referral quote, or clear the code and turn off credit.");
+      return;
+    }
     if (!canStartStripeCheckout || !selectedShippingAddress || !effectiveBillingAddress) {
       setStripeCheckoutError("Select shipping and billing details before completing payment.");
       return;
@@ -486,6 +508,9 @@ function CartPageContent() {
         body: JSON.stringify({
           shippingAddressId: selectedShippingAddressId,
           billingAddressId: effectiveBillingAddress?.id,
+          // An explicit empty string overrides a previously captured referral cookie.
+          referralCode: referral.referralCode,
+          useReferralCredit: referral.useCredit,
           items: items.map((item) => ({
             cartItemId: item.id,
             quantity: item.qty,
@@ -807,7 +832,10 @@ function CartPageContent() {
                 <OrderSummary
                   subtotal={subtotal}
                   testIdPrefix="cart"
+                  discountCents={referralDiscountCents}
+                  creditCents={referralCreditCents}
                 />
+                <CheckoutReferral subtotal={subtotal} onChange={handleReferralChange} disabled={stripeCheckoutLoading} />
                 <button
                   type="button"
                   onClick={handleCheckoutClick}
@@ -885,9 +913,21 @@ function CartPageContent() {
                                 <span className="text-zinc-600">Shipping</span>
                                 <span className="font-medium text-zinc-900">{formatUsd(DOMESTIC_SHIPPING_FEE_USD, 2)}</span>
                               </div>
+                              {referralDiscountCents > 0 ? (
+                                <div className="flex items-center justify-between">
+                                  <span className="text-zinc-600">Referral discount</span>
+                                  <span className="font-medium text-zinc-900">-{formatUsd(referralDiscountCents / 100, 2)}</span>
+                                </div>
+                              ) : null}
+                              {referralCreditCents > 0 ? (
+                                <div className="flex items-center justify-between">
+                                  <span className="text-zinc-600">Store credit</span>
+                                  <span className="font-medium text-zinc-900">-{formatUsd(referralCreditCents / 100, 2)}</span>
+                                </div>
+                              ) : null}
                               <div className="flex items-center justify-between">
                                 <span className="text-zinc-600">Total</span>
-                                <span className="font-semibold text-zinc-900">{formatUsd(subtotal + DOMESTIC_SHIPPING_FEE_USD, 2)}</span>
+                                <span className="font-semibold text-zinc-900">{formatUsd(netOrderTotal, 2)}</span>
                               </div>
                             </div>
                           </div>
@@ -1226,7 +1266,7 @@ function CartPageContent() {
                     <button
                       type="button"
                       onClick={handleStripeCheckout}
-                      disabled={!canStartStripeCheckout || stripeCheckoutLoading}
+                      disabled={!canStartStripeCheckout || !referralReady || stripeCheckoutLoading}
                       className="rounded-full bg-zinc-900 px-5 py-2 text-sm text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {stripeCheckoutLoading ? "Redirecting..." : "Pay with card"}
@@ -1238,6 +1278,12 @@ function CartPageContent() {
                   <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                     Add/select a shipping address and set billing details before completing payment.
                   </div>
+                ) : null}
+
+                {!referralReady ? (
+                  <p role="status" className="mt-4 text-sm text-amber-900">
+                    Apply or refresh your referral quote, or clear the code and turn off credit.
+                  </p>
                 ) : null}
 
                 {stripeCheckoutError ? (

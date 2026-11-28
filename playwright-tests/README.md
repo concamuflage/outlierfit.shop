@@ -1,42 +1,37 @@
-# Playwright Scenario Migration
+# Playwright Tests
 
-The active Java/Cucumber browser and API scenarios have executable Gherkin
-equivalents in `features/`, using `playwright-bdd` and the Playwright test runner.
-Java files are retained as legacy coverage references. Staging Jenkins jobs now
-use Playwright regression; production uses separate read-only `@smoke` features. Two previously deleted
-Playwright starter files are not restored; replacements have feature-based names.
+Browser and API scenarios are written in Gherkin under `features/` and run with
+`playwright-bdd` and Playwright. Jenkins runs regression scenarios on staging and
+separate read-only `@smoke` features on production.
 
 ## Coverage Map
 
 Counts include all five password-policy outline rows, not just the outline title.
 
-| Java feature | Cases | Playwright feature | Preserved checks |
-| --- | ---: | --- | --- |
-| `signup_login.feature` | 8 | `features/ui/signup_login.feature` | Unverified/wrong-password rejection, delivery/sender/link, resend, duplicate signup, five invalid passwords |
-| `ResetPassword.feature` | 2 | `features/ui/ResetPassword.feature` | Verified/unverified reset, delivered link, confirmation, new-password login, already-verified link reuse |
-| `modal.feature` | 1 | `features/ui/modal.feature` | Open, switch, and close auth modals |
-| `cart.feature` | 1 | `features/ui/cart.feature` | Both categories, quantity changes, subtotal, one flat shipping fee |
-| `CartAndDrawerSyn.feature` | 2 | `features/ui/CartAndDrawerSyn.feature` | Variant IDs, quantities, shipping, and total equality in both directions |
-| `checkout.feature` | 2 | `features/ui/checkout.feature` | Saved/empty addresses, alternative selections, editing, adding shipping and separate billing |
-| `paymentDev.feature` | 3 | `features/ui/paymentDev.feature` | New-user card payment, webhook fulfillment, invoice email/PDF/link, browser Back and Stripe Back |
-| `orders-api.feature` | 1 | `features/api/orders-api.feature` | Order list/detail, paid/unshipped state, item snapshots |
-| `orders-invoice-api.feature` | 1 | `features/api/orders-invoice-api.feature` | Complete invoice metadata, both addresses, prices, sizes, quantities |
-| `cart-api.feature` | 1 | `features/api/cart-api.feature` | Save/retrieve/clear, item IDs, quantities, address selections |
-| `checkout-api.feature` | 1 | `features/api/checkout-api.feature` | Local mock payment, list/detail/invoice, both PDF endpoints, stock deduction |
-| `profile-api.feature` | 1 | `features/api/profile-api.feature` | Authentication/password checks, deletion, subsequent login rejection |
-| **Active Java scenarios** | **24** | | |
+| Playwright feature | Cases | Checks |
+| --- | ---: | --- |
+| `features/ui/signup_login.feature` | 8 | Unverified/wrong-password rejection, delivery/sender/link, resend, duplicate signup, five invalid passwords |
+| `features/ui/ResetPassword.feature` | 2 | Verified/unverified reset, delivered link, confirmation, new-password login, already-verified link reuse |
+| `features/ui/modal.feature` | 1 | Open, switch, and close auth modals |
+| `features/ui/cart.feature` | 1 | Both categories, quantity changes, subtotal, one flat shipping fee |
+| `features/ui/CartAndDrawerSyn.feature` | 2 | Variant IDs, quantities, shipping, and total equality in both directions |
+| `features/ui/checkout.feature` | 2 | Saved/empty addresses, alternative selections, editing, adding shipping and separate billing |
+| `features/ui/paymentDev.feature` | 3 | New-user card payment, webhook fulfillment, invoice email/PDF/link, browser Back and Stripe Back |
+| `features/ui/referral-checkout.feature` | 1 | API signup/login, referral discount, paid total, and invoice code |
+| `features/api/orders-api.feature` | 1 | Order list/detail, paid/unshipped state, item snapshots |
+| `features/api/orders-invoice-api.feature` | 1 | Complete invoice metadata, both addresses, prices, sizes, quantities |
+| `features/api/cart-api.feature` | 1 | Save/retrieve/clear, item IDs, quantities, address selections |
+| `features/api/checkout-api.feature` | 1 | Local mock payment, list/detail/invoice, both PDF endpoints, stock deduction |
+| `features/api/profile-api.feature` | 1 | Authentication/password checks, deletion, subsequent login rejection |
 
 Additional regression coverage includes the two existing desktop/mobile modal
 login/cart cases, production URL rejection, live Stripe key rejection, and forced
-failure-path fixture cleanup. The commented-out profile scenario, unused Java
-step definitions, and Java helper unit tests are not represented as active
-Cucumber scenarios in this map and have not been deleted.
+failure-path fixture cleanup.
 
 ## Feature Files And Step Definitions
 
-`features/ui/*.feature` contains the seven browser feature files;
-`features/api/*.feature` contains the five HTTP API feature files. Shared steps
-remain in `steps/`. Discovery includes both folders with `features/**/*.feature`.
+Browser features live in `features/ui/` and HTTP API features in `features/api/`.
+Shared steps live in `steps/`. Production features and steps use separate directories.
 For example, `features/ui/signup_login.feature` includes:
 
 ```gherkin
@@ -47,12 +42,10 @@ Scenario: User cannot sign up twice with the same email address
   Then signup should show a validation error
 ```
 
-`steps/auth.steps.ts`, `store.steps.ts`, `api.steps.ts`, and `payment.steps.ts`
-bind those human-readable steps to real actions and assertions. Shared page
+Files such as `steps/auth.steps.ts` bind those steps to real actions and assertions. Shared page
 objects and the `sandbox` fixture preserve cleanup. `npm run bddgen` validates
 all steps and generates `.features-gen/`, which is ignored and must not be edited.
 The npm test commands regenerate it automatically before running Playwright.
-No Java, Maven, or Cucumber JVM runner is involved in this suite.
 
 Run one feature, for example:
 
@@ -61,11 +54,8 @@ PLAYWRIGHT_BASE_URL=http://localhost:3100 RUN_MAIL_TESTS=1 \
 npm test -- features/ui/signup_login.feature
 ```
 
-The checkout feature previously referenced unavailable Hoodies and undefined
-Java steps. Its replacement exercises the same review/address behavior against
-the current Shirts category. Tests no longer use arbitrary first products or a
-shared customer's cart. Invoice mail checks preserve the original Java assertions
-and validate the linked PDF. Despite the old step's wording, the app sends a
+Checkout tests use private catalog variants and disposable accounts. Invoice
+email checks confirm the sender and validate the linked PDF; the app sends a
 download link, not a PDF attachment.
 
 ## Setup And Run
@@ -168,6 +158,38 @@ the app (Stripe CLI forwarding for localhost, or the staging test webhook).
 Do not use synthetic `cs_test_api_*` IDs, fake successful responses, or test cards
 on production. No test is retried automatically after a payment click.
 
+`features/ui/referral-checkout.feature` creates A and B through the real signup
+API, reads their delivered verification tokens and verifies through the API,
+then reads A's referral code using A's API session. B signs in through
+`page.request`, so the browser uses B's cookies without opening any signup/login
+forms. A private $34.99 shirt with $8.95 shipping and a $5 referral discount must
+charge $38.94. Assertions compare the cart, real Stripe payment, owned invoice
+JSON and drawn PDF text (code, discount and total). A cannot read B's invoice.
+The sandbox fixture removes both users and their owned DB data after pass/failure.
+
+For local runs, stop any Stripe listener forwarding to a different app instance
+that shares this database. In a separate terminal, forward the test-mode webhook
+to the same port as `PLAYWRIGHT_BASE_URL`:
+
+```bash
+stripe listen --events checkout.session.completed \
+  --forward-to http://localhost:3001/api/stripe/webhook
+```
+
+The app on port 3001 must use this listener's `STRIPE_WEBHOOK_SECRET`; restart
+it if the secret differs. For example, forwarding to an older build on port
+3000 can record the correct $38.94 payment but leave the referral unlinked.
+
+```bash
+PLAYWRIGHT_BASE_URL=http://localhost:3001 RUN_MAIL_TESTS=1 RUN_PAYMENT_TESTS=1 \
+npm test -- features/ui/referral-checkout.feature
+```
+
+This scenario needs the referral migration, Gmail/Resend credentials, a Stripe
+test key with coupon-write permission, and local webhook forwarding. Tags
+`@regression @payment @mail` put it in staging's serial external-service lane;
+production smoke never includes it. No payment is retried automatically.
+
 ```bash
 PLAYWRIGHT_BASE_URL=http://localhost:3100 RUN_PAYMENT_TESTS=1 RUN_MAIL_TESTS=1 \
 npm run test:payment
@@ -187,8 +209,8 @@ session is checked against its exact DB user ID before API assertions.
 
 ## Reports And CI
 
-`npm test -- --list` lists 24 feature scenarios plus seven native router-cache/safety
-checks without changing any data. `npm run test:headed`
+`npm test -- --list` lists discovered scenarios and native checks without running
+them. `npm run test:headed`
 opens Chrome; `npm run test:ui` opens Playwright's UI. `npm run report` displays
 `playwright-report`; JUnit output is `test-results/junit.xml`. Failed browser tests
 include a screenshot/video. Keep artifacts private: they can include test mail
@@ -210,8 +232,7 @@ cases do not also run in `chromium-ui`. Results merge into the same JUnit/HTML
 reports. Normal local commands keep their existing single-worker default.
 
 After staging deployment and the HTTPS health check, `Jenkinsfile.staging` runs
-`bash scripts/deploy/ci.sh staging regression`. No Java or separate smoke suite
-runs in this post-deploy gate. This includes both API and browser scenarios,
+`bash scripts/deploy/ci.sh staging regression`. This post-deployment gate includes both API and browser scenarios,
 Gmail verification/reset, and real test-mode Stripe payment/cancellation. Build
 unit checks are unchanged. The manual
 `Jenkinsfile.staging.full-tests` job uses the same Playwright regression command.
@@ -232,8 +253,7 @@ take effect when the configured Jenkins branch receives the updated files.
 ## Production Smoke Features
 
 Production promotion now runs `npm run test:smoke:production` from Jenkins after
-the health check and before finalization. This replaces both old deployment smoke
-runners (the standalone browser script and Java auth/email runner).
+the health check and before finalization.
 
 `features/production/smoke.feature` contains `@smoke @production-safe` scenarios
 for public catalog/photos, product details, and shipping/returns. For example,

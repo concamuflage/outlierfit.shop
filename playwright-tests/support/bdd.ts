@@ -12,6 +12,7 @@ export type ScenarioState = {
   verification?: DeliveredMail; reset?: DeliveredMail; invoiceMail?: DeliveredMail;
   response?: APIResponse; order?: { id: number; invoiceNumber: string }; invoice?: object;
   stripe?: Stripe; checkout?: Stripe.Checkout.Session; invoiceLink?: string;
+  referrer?: Account; referralCode?: string;
 };
 
 export const test = base.extend<{ state: ScenarioState }>({

@@ -5,12 +5,13 @@ import { signup, login, verify, followMail, assertSender } from "../support/auth
 import { findMail } from "../support/gmailVerificationClient";
 import { SignupPage } from "../pages/SignupPage";
 
-/** Keeps feature discovery complete while explicitly skipping external services unless opted in. */
+/** Requires external-service opt-ins; the two-API-user referral case allows two bounded verification polls plus payment. */
 Before(async ({ $tags, $testInfo, baseURL }) => {
   $testInfo.skip($tags.includes("@mail") && envValue("RUN_MAIL_TESTS") !== "1", "Requires RUN_MAIL_TESTS=1.");
   $testInfo.skip($tags.includes("@payment") && envValue("RUN_PAYMENT_TESTS") !== "1", "Requires RUN_PAYMENT_TESTS=1.");
   $testInfo.skip($tags.includes("@dev-only") && (envValue("RUN_MOCK_PAYMENT_TESTS") !== "1" || new URL(baseURL!).hostname === "staging.outlierfit.shop"), "Requires a local dev app and RUN_MOCK_PAYMENT_TESTS=1.");
-  if ($tags.includes("@payment")) $testInfo.setTimeout(300000);
+  if ($tags.includes("@ReferralCheckout")) $testInfo.setTimeout(420000);
+  else if ($tags.includes("@payment")) $testInfo.setTimeout(300000);
   else if ($tags.includes("@mail")) $testInfo.setTimeout(240000);
 });
 
@@ -26,7 +27,7 @@ When("I sign up with a unique email and password {string}", async ({ page, sandb
   await signup(page, state.email, value);
 });
 
-/** Confirms the same successful registration message as Java before relying on any delivered mail. */
+/** Confirms signup asks for email verification before polling the mailbox. */
 Then("signup should ask me to verify my email", async ({ page }) => {
   await expect(page.locator("#signup-success")).toHaveText("Check your email to verify your account before signing in.");
 });

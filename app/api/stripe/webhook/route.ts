@@ -30,6 +30,7 @@ import {
 import { sendInvoiceLinkEmail } from "@/lib/server/invoiceEmail";
 import { getInvoicePayloadForOrder } from "@/lib/server/orderInvoiceStore";
 import { getStripeServerClient } from "@/lib/server/stripe";
+import { recordReferralRefund, releaseExpiredReferralSession, syncReferralRefunds } from "@/lib/server/referrals";
 
 // Ensure this route runs in Node.js runtime (required for Stripe SDK and raw body access)
 export const runtime = "nodejs";
@@ -117,8 +118,7 @@ async function sendInvoiceEmailForOrder(userId: number, orderId: number) {
   }
 }
 
-// Main happy-path handler for successful payments
-// Performs validation, order finalization, payment recording, and email sending
+/** Finalizes a verified paid session and synchronizes refund exclusions before sending its invoice link. */
 async function recordSuccessfulCheckoutSession(
   stripeEventId: string,
   checkoutSession: Stripe.Checkout.Session
@@ -177,6 +177,7 @@ async function recordSuccessfulCheckoutSession(
       orderId: result.orderId,
       discountDetails: readStripePaymentDiscountDetails(expandedCheckoutSession, expandedPromotionCode),
     });
+    await syncReferralRefunds(paymentIntentId);
   }
 
   // Send invoice email to customer
@@ -184,7 +185,7 @@ async function recordSuccessfulCheckoutSession(
   await markStripeWebhookEventProcessed(stripeEventId, result.orderId);
 }
 
-// Entry point for all Stripe webhook events
+/** Verifies raw signed events, recording paid orders, expired credit holds and refund exclusions idempotently. */
 export async function POST(request: Request) {
   // Validate presence of Stripe signature header
   const signature = request.headers.get("stripe-signature");
@@ -234,15 +235,28 @@ export async function POST(request: Request) {
       });
     }
 
-    // Only handle checkout completion events; mark others as processed/ignored
-    if (event.type !== "checkout.session.completed") {
+    if ((event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") && checkoutSessionId) {
+      await releaseExpiredReferralSession(checkoutSessionId);
+      await markStripeWebhookEventProcessed(event.id);
+      return NextResponse.json({ received: true });
+    }
+    if (event.type === "charge.refunded") {
+      const charge = event.data.object as Stripe.Charge;
+      const intentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
+      if (intentId && charge.amount_refunded > 0) await recordReferralRefund(intentId, charge.refunded);
+      await markStripeWebhookEventProcessed(event.id);
+      return NextResponse.json({ received: true });
+    }
+
+    // Unrelated events retain their original acknowledged-and-ignored behavior.
+    if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") {
       await markStripeWebhookEventProcessed(event.id);
       return NextResponse.json({ received: true, ignored: true });
     }
 
     // Guard: ensure expected object is present for this event type
     if (!checkoutSessionObject) {
-      throw new Error("checkout.session.completed event did not include a Checkout Session object.");
+      throw new Error("Paid checkout event did not include a Checkout Session object.");
     }
 
     // Guard: only process fully paid sessions

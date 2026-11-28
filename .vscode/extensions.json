@@ -1,6 +1,5 @@
 {
     "recommendations": [
-        "vscjava.vscode-java-pack",
-        "alexkrechik.cucumberautocomplete"
+        "cucumberopen.cucumber-official"
     ]
 }

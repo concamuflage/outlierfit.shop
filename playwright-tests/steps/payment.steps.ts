@@ -48,7 +48,7 @@ Then("the webhook should create a paid order and invoice link", async ({ page, s
   state.invoiceLink = new URL((await link.getAttribute("href"))!, baseURL).href;
 });
 
-/** Preserves the Java email/link checks plus PDF validity and one-unit stock deduction, e.g. 20 to 19. */
+/** Checks the delivered invoice link, PDF validity, and one-unit stock deduction, e.g. 20 to 19. */
 Then("the delivered invoice should match the order and its PDF", async ({ page, sandbox, state }) => {
   const invoice = await findMail(state.email, "invoice", state.resetAt);
   assertSender(invoice);

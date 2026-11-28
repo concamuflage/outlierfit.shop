@@ -25,6 +25,7 @@ export type InvoicePayload = {
   shippingUsd: number;
   totalUsd: number;
   promotionCode?: string | null;
+  referralCode?: string | null;
   discountAmountUsd?: number;
   discountCurrency?: string | null;
   items: InvoiceItem[];
@@ -206,6 +207,7 @@ export function createInvoiceNumber(date = new Date(), sequenceNumber?: number |
   return `OF-${stamp}${sequence}`;
 }
 
+/** Renders paid invoice details, e.g. referral code OF... and a $5 discount yielding a $38.94 paid total. */
 export function buildInvoicePdf(payload: InvoicePayload) {
   const pageWidth = 612;
   const pageHeight = 792;
@@ -324,6 +326,7 @@ export function buildInvoicePdf(payload: InvoicePayload) {
   const totals = [
     ["Subtotal", formatUsd(payload.subtotalUsd), false],
     [`Shipping (${payload.shippingModeLabel})`, formatUsd(payload.shippingUsd), false],
+    ...(payload.referralCode ? [["Referral code", payload.referralCode, false] as const] : []),
     ...(payload.discountAmountUsd && payload.discountAmountUsd > 0
       ? [[`Discount${payload.promotionCode ? ` (${payload.promotionCode})` : ""}`, `-${formatUsd(payload.discountAmountUsd)}`, false] as const]
       : []),

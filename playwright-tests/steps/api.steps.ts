@@ -14,7 +14,7 @@ Given("a private checkout fixture exists", async ({ sandbox, state }) => {
   Object.assign(state, fixture); state.subtotal = fixture.product.price * 200;
 });
 
-/** Seeds a paid/unshipped order snapshot, matching the original Java orders fixture. */
+/** Seeds a paid, unshipped order for list and detail checks. */
 Given("a paid order exists for the disposable customer", async ({ sandbox, state }) => {
   state.order = await sandbox.order(state.account!, state.product!, state.shipping!, state.billing!);
 });
@@ -27,7 +27,7 @@ When("I save the private cart and address selections", async ({ request, state }
 /** Retrieves persisted cart state, not client-side localStorage. */
 When("I retrieve the private cart", async ({ request, state }) => { state.response = await request.get("/api/cart"); });
 
-/** Reuses all Java ID, quantity, address, and retired-shipping-ID assertions. */
+/** Checks saved item IDs, quantities, addresses, and the absence of a shipping rate ID. */
 Then("the cart response should preserve the fixture and selections", async ({ state }) => { await assertCart(state.response!, state.product!, state.shipping!, state.billing!); });
 
 /** Clears only the current disposable customer's cart. */
