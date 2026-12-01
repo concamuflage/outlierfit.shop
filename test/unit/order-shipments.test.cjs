@@ -23,7 +23,7 @@ function loadSource(file, dependencies = {}) {
 
 const database = process.env.ORDER_SHIPMENTS_TEST_DATABASE_URL;
 
-/** Checks the shared order and review allowlist, including an explicit grant in a production environment. */
+/** Checks shared admin grants with isolated configuration, e.g. ADMIN_EMAILS authorizes a production account. */
 test("order and review permissions require ADMIN_EMAILS in all environments", async t => {
   const previousNodeEnv = process.env.NODE_ENV;
   t.after(() => {
@@ -31,18 +31,20 @@ test("order and review permissions require ADMIN_EMAILS in all environments", as
     else process.env.NODE_ENV = previousNodeEnv;
   });
   const settings = {};
+  const env = {
+    /** Supplies the same isolated settings to both admin and referral modules, e.g. staging APP_URL. */
+    getServerEnv: key => settings[key],
+  };
   let deletedAt = null;
   const referralAllowlist = {
     /** Represents an account already authorized for local referral administration. */
     isReferralAdmin: () => true,
   };
   const storeAdmin = loadSource("lib/server/storeAdmin.ts", {
-    "@/backend/env": {
-      /** Supplies the environment values, e.g. ADMIN_EMAILS for a production grant. */
-      getServerEnv: key => settings[key],
-    },
+    "@/backend/env": env,
   });
   const { referralUser } = loadSource("lib/server/referralAuth.ts", {
+    "@/backend/env": env,
     "next-auth": {
       /** Supplies the test admin's signed-in session. */
       getServerSession: async () => ({ user: { id: "42" } }),

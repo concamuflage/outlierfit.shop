@@ -40,7 +40,7 @@ function load(relative, mocks = {}) {
   return loaded.exports;
 }
 
-/** Distinguishes automatic Google page-view beacons from forbidden writes, e.g. POST /api/cart still fails. */
+/** Discards Google/OpenAI tracking while preserving the write guard, e.g. POST /api/cart still fails. */
 test("production smoke discards analytics but rejects all other browser writes", async () => {
   let contextFixture;
   load("playwright-tests/production/fixtures.ts", {
@@ -84,8 +84,10 @@ test("production smoke discards analytics but rejects all other browser writes",
     ["GET", "https://outlierfit.shop/products"],
     ["POST", "https://www.google-analytics.com/g/collect?v=2"],
     ["POST", "https://www.google.com/g/collect?v=2"],
+    ["GET", "https://bzrcdn.openai.com/sdk/oaiq.min.js"],
+    ["POST", "https://bzr.openai.com/conversion"],
   ]);
-  assert.deepEqual(actions, ["continue", "abort", "abort"]);
+  assert.deepEqual(actions, ["continue", "abort", "abort", "abort", "abort"]);
   for (const [method, url] of [
     ["POST", "https://outlierfit.shop/api/cart"],
     ["POST", "https://outlierfit.shop/g/collect"],
@@ -93,6 +95,7 @@ test("production smoke discards analytics but rejects all other browser writes",
     ["POST", "https://www.google.com/api/orders"],
     ["DELETE", "https://www.google-analytics.com/g/collect"],
     ["POST", "http://www.google.com/g/collect"],
+    ["POST", "https://bzr.openai.com.example.invalid/conversion"],
   ]) {
     actions.length = 0;
     await assert.rejects(exercise([[method, url]]), /Production smoke must not attempt state-changing browser requests/);
