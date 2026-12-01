@@ -10,9 +10,15 @@ sha="${DEPLOY_COMMIT_SHA:-$(git rev-parse HEAD)}"
 [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || exit 2
 artifact_root=/var/lib/jenkins/outlierfit-artifacts
 
+# Waits through current staging maintenance, e.g. apt must finish before the database tunnel opens.
+wait_for_staging_maintenance() {
+  ssh "${ssh_options[@]}" "$ssh_target" 'bash -s' < scripts/deploy/wait-for-maintenance.sh
+}
+
 case "$action" in
   build)
     [ "$environment" = staging ]
+    wait_for_staging_maintenance
     node scripts/deploy/secret-env.mjs outlierfit-staging-env .env.local
     ssh "${ssh_options[@]}" -N -L 15432:127.0.0.1:5432 "$ssh_target" &
     tunnel=$!; trap 'kill "$tunnel" 2>/dev/null || true; rm -f .env.local' EXIT
@@ -34,6 +40,7 @@ case "$action" in
       -czf /var/tmp/outlierfit-"$sha".tar.gz .
     ;;
   deploy)
+    if [ "$environment" = staging ]; then wait_for_staging_maintenance; fi
     if [ "$environment" = production ]; then
       test -f "$artifact_root/$sha/verified"
       (cd "$artifact_root/$sha" && sha256sum --check artifact.sha256)
@@ -69,6 +76,9 @@ case "$action" in
     ;;
   regression)
     [ "$environment" = staging ] || { echo 'Playwright regression is staging-only' >&2; exit 2; }
+    wait_for_staging_maintenance
+    # Recheck public readiness after any maintenance that ran between deployment and regression.
+    bash scripts/deploy/ci.sh staging health
     # Failed setup must not publish an old successful report from this Jenkins workspace.
     rm -rf -- playwright-tests/test-results playwright-tests/playwright-report
     (

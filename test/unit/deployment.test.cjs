@@ -5,6 +5,57 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 
+/** Exercises the real maintenance script, e.g. an active upgrade delays work and a stopped database rejects it. */
+test('staging maintenance preflight waits for upgrades and requires an active database', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'outlierfit-maintenance-'));
+  const stateFile = path.join(directory, 'calls');
+  const script = path.resolve(__dirname, '../../scripts/deploy/wait-for-maintenance.sh');
+  try {
+    fs.writeFileSync(path.join(directory, 'systemctl'), `#!/usr/bin/env node
+const fs = require('node:fs');
+if (process.argv[2] === 'show') {
+  const file = process.env.MAINTENANCE_TEST_STATE;
+  const calls = Number(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, String(calls + 1));
+  console.log(calls === 0 && process.env.MAINTENANCE_TEST_BUSY === '1' ? 'active\\ninactive' : 'inactive\\ninactive');
+  process.exit(0);
+}
+process.exit(process.env.MAINTENANCE_TEST_DB_DOWN === '1' ? 3 : 0);
+`, { mode: 0o700 });
+    // Avoid a real five-second wait while still executing the script's upgrade-polling loop.
+    fs.writeFileSync(path.join(directory, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    /** Resets the simulated service states for each invocation without contacting any VM. */
+    function run(seconds, changes = {}) {
+      fs.writeFileSync(stateFile, '0');
+      return spawnSync('bash', [script, String(seconds)], {
+        encoding: 'utf8', timeout: 5000,
+        env: { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}`,
+          MAINTENANCE_TEST_STATE: stateFile, MAINTENANCE_TEST_BUSY: '0', MAINTENANCE_TEST_DB_DOWN: '0', ...changes },
+      });
+    }
+    const waited = run(600, { MAINTENANCE_TEST_BUSY: '1' });
+    assert.equal(waited.status, 0, waited.stderr);
+    assert.match(waited.stderr, /Waiting for staging OS maintenance/);
+    assert.equal(fs.readFileSync(stateFile, 'utf8'), '2');
+    assert.match(waited.stdout, /PostgreSQL is active/);
+    assert.equal(run(0).status, 0);
+    const busy = run(0, { MAINTENANCE_TEST_BUSY: '1' });
+    assert.equal(busy.status, 1);
+    assert.match(busy.stderr, /aborting before build\/deploy\/tests/);
+    assert.equal(run(600, { MAINTENANCE_TEST_DB_DOWN: '1' }).status, 3);
+    assert.equal(run('invalid').status, 2);
+
+    const source = fs.readFileSync(path.resolve(__dirname, '../../scripts/deploy/ci.sh'), 'utf8');
+    for (const [action, operation] of [['build', 'npm ci'], ['deploy', 'scp '], ['regression', 'node scripts/deploy/playwright-regression.mjs']]) {
+      const section = source.split(`  ${action})`)[1].split('\n    ;;')[0];
+      assert.ok(section.indexOf('wait_for_staging_maintenance') < section.indexOf(operation));
+      assert.ok(section.includes('wait_for_staging_maintenance'));
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 /** Both browser gates need Playwright's versioned FFmpeg cache, e.g. ffmpeg-1011, even with system Chrome installed. */
 test('Jenkins installs FFmpeg after package dependencies before either browser suite', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../../scripts/deploy/ci.sh'), 'utf8');

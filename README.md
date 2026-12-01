@@ -136,6 +136,12 @@ Jenkins publishes JUnit results under each build's **Test Result** and archives
 `playwright-tests/playwright-report/` plus failure artifacts under **Artifacts**.
 Those artifacts can contain test-account links and must remain authenticated.
 Failed regression stops artifact publication/promotion and rolls staging back.
+Before staging builds, deployments, and regression runs, CI waits up to ten
+minutes for running `apt-daily` / `apt-daily-upgrade` maintenance to finish and
+requires PostgreSQL to be active. For example, a Kerberos security-library update
+can restart PostgreSQL and disconnect all test clients. Regression rechecks HTTPS
+health after the wait. This preflight does not disable updates or prevent a new
+maintenance job from starting later; schedule manual maintenance outside test runs.
 For example, the manual suite can be rerun through its existing Jenkins job, but
 it still shares staging's public IP rate limits; do not overlap it with a deploy.
 
