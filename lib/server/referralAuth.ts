@@ -3,6 +3,7 @@ import { authOptions } from "@/lib/auth";
 import pool from "@/backend/database/pool";
 import { isReferralAdmin } from "@/lib/server/referrals";
 import { isStoreAdmin } from "@/lib/server/storeAdmin";
+import { getServerEnv } from "@/backend/env";
 
 /** Resolves verified admin permissions, e.g. ADMIN_EMAILS=shipping@example.com grants fulfillment access. */
 export async function referralUser() {
@@ -19,10 +20,13 @@ export async function referralUser() {
   return { id, email, isAdmin, canManageOrders };
 }
 
-/** Rejects cross-site mutations, e.g. an evil.example form cannot apply credit using a customer's session cookie. */
+/** Accepts shop JSON behind a proxy, e.g. staging.outlierfit.shop can reach an internal localhost:3002 URL. */
 export function validReferralMutation(request: Request) {
   const origin = request.headers.get("origin");
+  // APP_URL is server configuration; forwarded headers cannot add a trusted browser origin.
+  const appUrl = getServerEnv("APP_URL");
+  const configuredOrigin = appUrl && URL.canParse(appUrl) ? new URL(appUrl).origin : null;
   return request.headers.get("sec-fetch-site") !== "cross-site"
-    && (!origin || origin === new URL(request.url).origin)
+    && (!origin || origin === configuredOrigin || origin === new URL(request.url).origin)
     && Boolean(request.headers.get("content-type")?.includes("application/json"));
 }

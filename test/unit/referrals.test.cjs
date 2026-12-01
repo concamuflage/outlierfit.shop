@@ -21,6 +21,42 @@ function load(relative, mocks = {}) {
 }
 const policy = load("lib/referrals.ts");
 
+/** Exercises proxy origins, e.g. HTTPS staging JSON reaches localhost:3002 while foreign origins remain rejected. */
+test("referral mutations accept the configured public origin behind a reverse proxy", () => {
+  let appUrl = "https://staging.outlierfit.shop/";
+  const { validReferralMutation } = load("lib/server/referralAuth.ts", {
+    "next-auth": {},
+    "@/lib/auth": {},
+    "@/backend/database/pool": {},
+    "@/lib/server/referrals": {},
+    "@/lib/server/storeAdmin": {},
+    "@/backend/env": {
+      /** Supplies only the configured public origin; no database or local env file is read. */
+      getServerEnv: key => key === "APP_URL" ? appUrl : undefined,
+    },
+  });
+  /** Models the internal URL while varying browser headers, e.g. the public Origin remains HTTPS. */
+  function mutation(headers = {}) {
+    return new Request("http://localhost:3002/api/referrals", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+    });
+  }
+  assert.equal(validReferralMutation(mutation({ origin: "https://staging.outlierfit.shop", "sec-fetch-site": "same-origin" })), true);
+  assert.equal(validReferralMutation(mutation({ origin: "http://localhost:3002" })), true);
+  assert.equal(validReferralMutation(mutation()), true);
+  for (const origin of ["https://evil.example", "https://staging.outlierfit.shop.evil.example", "null"]) {
+    assert.equal(validReferralMutation(mutation({ origin, "x-forwarded-host": "evil.example", "x-forwarded-proto": "https" })), false);
+  }
+  assert.equal(validReferralMutation(mutation({ origin: "https://staging.outlierfit.shop", "sec-fetch-site": "cross-site" })), false);
+  assert.equal(validReferralMutation(mutation({ origin: "https://staging.outlierfit.shop", "content-type": "text/plain" })), false);
+  for (const setting of [undefined, "invalid-url"]) {
+    appUrl = setting;
+    assert.equal(validReferralMutation(mutation({ origin: "https://staging.outlierfit.shop" })), false);
+    assert.equal(validReferralMutation(mutation({ origin: "http://localhost:3002" })), true);
+  }
+});
+
 /** Checks the admin filter contract, e.g. a padded email search still filters pending bonuses on page two. */
 test("admin referral filters are validated and only available to admins", async () => {
   let isAdmin = true;

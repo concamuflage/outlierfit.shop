@@ -75,7 +75,7 @@ Then("user A's referral code should be filled in automatically", async ({ page, 
   await expect(page.getByRole("textbox", { name: "Referral code", exact: true })).toHaveValue(state.referralCode!);
 });
 
-/** Waits for B's saved cart, then applies A's code through the actual checkout control and checks its API quote. */
+/** Applies A's code through checkout and reports rejected quotes, e.g. a 403 includes the API's origin error. */
 When("I apply user A's referral code at checkout", async ({ page, state }) => {
   await waitForSavedReferralCart(page, state.product!);
   const input = page.getByRole("textbox", { name: "Referral code", exact: true });
@@ -85,7 +85,7 @@ When("I apply user A's referral code at checkout", async ({ page, state }) => {
     && response.request().method() === "POST" && response.request().postDataJSON().referralCode === state.referralCode);
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   const quote = await quoteResponse;
-  expect(quote.status()).toBe(200);
+  expect(quote.status(), await quote.text()).toBe(200);
   expect(await quote.json()).toMatchObject({ subtotalCents: 3499, discountCents: 500, creditCents: 0, totalDiscountCents: 500 });
 });
 
