@@ -10,18 +10,21 @@ import Image from "next/image";
 // - photos: array of image URLs (strings)
 // - alt: alt text for accessibility
 // - initialIndex: which photo to show first (default 0)
+// - imageFit: use contain for photos that should be shown in full
 
 export type ProductGalleryProps = {
   photos: string[];
   alt: string;
   initialIndex?: number;
+  imageFit?: "cover" | "contain";
 };
 
 /**
  * Displays product photos with immediately loaded, fixed-size navigation previews.
  * For example, /api/product-images/Z8038/1.jpg loads in its 80px thumbnail on page load.
+ * With imageFit="contain", a portrait such as /products/9653/1.webp fits in full inside a 4:5 frame.
  */
-export default function ProductGallery({ photos, alt, initialIndex = 0 }: ProductGalleryProps) {
+export default function ProductGallery({ photos, alt, initialIndex = 0, imageFit = "cover" }: ProductGalleryProps) {
   // Defensive: filter out empty/non-string values.
   const safePhotos = useMemo(() => {
     return (Array.isArray(photos) ? photos : [])
@@ -40,6 +43,8 @@ export default function ProductGallery({ photos, alt, initialIndex = 0 }: Produc
 
   const canNavigate = safePhotos.length > 1;
   const shouldUseTwoThumbnailColumns = safePhotos.length > 6;
+  const fitClass = imageFit === "contain" ? "object-contain" : "object-cover";
+  const frameClass = imageFit === "contain" ? "aspect-[4/5]" : "aspect-square";
 
   const goPrev = () => {
     if (!canNavigate) return;
@@ -102,27 +107,22 @@ export default function ProductGallery({ photos, alt, initialIndex = 0 }: Produc
                 loading="eager"
                 width={80}
                 height={80}
-                className="h-full w-full object-cover"
+                className={`h-full w-full ${fitClass}`}
               />
             </button>
           );
         })}
       </div>
 
-      {/* 
-        Main image wrapper:
-        Uses aspect-square to keep the container square regardless of width.
-        This ensures consistent layout and image aspect ratio.
-      */}
       <div className="order-1 lg:order-2">
         <div className="relative overflow-hidden rounded-3xl border border-zinc-200 bg-white">
-          <div className="relative aspect-square w-full">
+          <div className={`relative w-full ${frameClass}`}>
             <Image
               src={mainSrc}
               alt={alt}
-              fill // fill makes image cover the parent container fully
+              fill
               sizes="(min-width: 768px) 600px, 100vw" // responsive sizes for different viewport widths
-              className="object-cover"
+              className={fitClass}
               priority // priority tells Next.js to preload this image for faster loading on initial page load
             />
           </div>

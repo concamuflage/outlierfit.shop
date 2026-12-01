@@ -19,6 +19,7 @@ type ReferralData = {
   balanceCents: number;
   reservedCents: number;
   isAdmin: boolean;
+  canManageOrders: boolean;
   bonuses: ReferralBonus[];
   page: number;
   hasMore: boolean;
@@ -179,7 +180,12 @@ export default function ReferralPanel() {
             </div>
           </div>
           <p role="status" className="mt-2 min-h-5 text-sm text-zinc-600">{copyMessage}</p>
-          {data.isAdmin ? <Link href="/admin/referrals" className="mt-3 inline-block text-sm font-medium underline underline-offset-4">Manage referrals</Link> : null}
+          {data.isAdmin || data.canManageOrders ? (
+            <div className="mt-3 flex flex-wrap gap-4 text-sm font-medium underline-offset-4">
+              {data.isAdmin ? <Link href="/admin/referrals" className="underline">Manage referrals</Link> : null}
+              {data.canManageOrders ? <Link href="/admin/orders" className="underline">Manage orders</Link> : null}
+            </div>
+          ) : null}
           <h3 className="mt-7 text-base font-semibold">Referral bonuses</h3>
           {data.bonuses.length === 0 ? <p className="mt-3 text-sm text-zinc-600">{page === 1 ? "No referral bonuses yet." : "No referral bonuses on this page."}</p> : (
             <div role="region" aria-label="Referral bonuses" tabIndex={0} className="mt-3 overflow-x-auto">

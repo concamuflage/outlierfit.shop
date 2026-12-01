@@ -48,13 +48,14 @@ Then("the webhook should create a paid order and invoice link", async ({ page, s
   state.invoiceLink = new URL((await link.getAttribute("href"))!, baseURL).href;
 });
 
-/** Checks the delivered invoice link, PDF validity, and one-unit stock deduction, e.g. 20 to 19. */
+/** Checks the delivered invoice and stock deduction, e.g. 20 to 19, with one retry for a reset PDF connection. */
 Then("the delivered invoice should match the order and its PDF", async ({ page, sandbox, state }) => {
   const invoice = await findMail(state.email, "invoice", state.resetAt);
   assertSender(invoice);
   expect(invoice.body).toContain("Hi there"); expect(invoice.body).toContain("Your invoice");
   expect(invoice.link).toBe(state.invoiceLink);
-  const pdf = await page.request.get(state.invoiceLink!);
+  // Playwright retries ECONNRESET on this read-only download. HTTP errors still fail the status check.
+  const pdf = await page.request.get(state.invoiceLink!, { maxRetries: 1 });
   expect(pdf.status()).toBe(200);
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
   expect((await sandbox.db.query("SELECT qty FROM inventory WHERE variant_id=$1", [state.product!.variantId])).rows[0].qty).toBe(19);

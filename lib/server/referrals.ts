@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import pool from "@/backend/database/pool";
-import { normalizeReferralCode, validReferralCode, referralAmounts } from "@/lib/referrals";
+import { normalizeReferralCode, validReferralCode, referralAmounts, type ReferralBonusStatus } from "@/lib/referrals";
 
 type ReferralQueryClient = { query: typeof pool.query };
 
@@ -16,10 +16,13 @@ export type ReferralReservation = {
   id: string; discountCents: number; creditCents: number; totalDiscountCents: number;
 };
 
-/** Gates the local admin view only; even a production build grants no access without APP_ENV=development. */
+/** Checks the referral admin allowlist, e.g. ADMIN_EMAILS=admin@example.com grants referral access on staging. */
 export function isReferralAdmin(email: string | null | undefined) {
   const local = process.env.NODE_ENV === "development" || process.env.APP_ENV === "development";
-  return local && Boolean(email && (process.env.DEV_ADMIN_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean).includes(email.toLowerCase()));
+  // Staging and production run the same build. Select the staging list by the server's configured origin.
+  const staging = process.env.APP_URL?.replace(/\/$/, "") === "https://staging.outlierfit.shop";
+  const allowlist = staging ? process.env.ADMIN_EMAILS : local ? process.env.DEV_ADMIN_EMAILS : undefined;
+  return Boolean(email && allowlist?.split(",").some(entry => entry.trim().toLowerCase() === email.toLowerCase()));
 }
 
 /** Locks a user's financial operations, e.g. parallel checkouts cannot spend the same $5 credit twice. */
@@ -42,17 +45,25 @@ export async function referralBalance(userId: number, db: ReferralQueryClient = 
     recoverableCents: Math.max(0, Number(row.earned) - Number(row.spent)) };
 }
 
-/** Lists bonuses with time-derived status, e.g. delivery on Nov 1 becomes available on Dec 1 at the same time. */
-export async function listReferralBonuses(userId: number | null, page = 1) {
+/** Lists bonuses with time-derived status. Admin filters such as email "@example.com" and status "pending" apply before pagination. */
+export async function listReferralBonuses(
+  userId: number | null,
+  page = 1,
+  filters: { referrer?: string; status?: ReferralBonusStatus } = {},
+) {
+  const admin = userId == null;
+  const params = [userId, (page - 1) * 50, ...(admin ? [filters.referrer || null, filters.status ?? null] : [])];
   const result = await pool.query(`SELECT r.id, r.order_id AS "orderId", r.amount_cents AS "amountCents",
     (${bonusStatusSql}) AS status, o.delivered_at AS "deliveredAt",
     o.delivered_at + interval '30 days' AS "availableAt", r.created_at AS "createdAt",
     o.shipment_status AS "shipmentStatus", o.payment_status AS "paymentStatus"
-    ${userId == null ? ', owner.email AS "referrerEmail", buyer.email AS "refereeEmail"' : ''}
+    ${admin ? ', owner.email AS "referrerEmail", buyer.email AS "refereeEmail"' : ''}
     FROM referral_rewards r JOIN orders o ON o.id=r.order_id
-    ${userId == null ? 'LEFT JOIN users owner ON owner.id=r.referrer_id LEFT JOIN users buyer ON buyer.id=r.referee_id' : ''}
+    ${admin ? 'LEFT JOIN users owner ON owner.id=r.referrer_id LEFT JOIN users buyer ON buyer.id=r.referee_id' : ''}
     WHERE ($1::integer IS NULL OR r.referrer_id=$1)
-    ORDER BY r.created_at DESC, r.id DESC LIMIT 51 OFFSET $2`, [userId, (page - 1) * 50]);
+    ${admin ? `AND ($3::text IS NULL OR strpos(lower(owner.email), lower($3::text)) > 0)
+      AND ($4::text IS NULL OR (${bonusStatusSql})=$4)` : ''}
+    ORDER BY r.created_at DESC, r.id DESC LIMIT 51 OFFSET $2`, params);
   return { bonuses: result.rows.slice(0, 50), page, hasMore: result.rows.length > 50 };
 }
 

@@ -24,12 +24,9 @@ Feature: Signup and Login
     And I log in with the generated email and password "StrongPass123A"
     Then I should be authenticated on the products page
 
-  @mail
   Scenario: User cannot sign up twice with the same email address
-    When I sign up with a unique email and password "StrongPass123A"
-    Then signup should ask me to verify my email
-    When I sign up again with the same email
-    Then signup should show a validation error
+    When I try to sign up with an existing verified email
+    Then signup should say that the account already exists
 
   Scenario Outline: User cannot sign up with a password that violates the password policy
     When I sign up using invalid password "<password>"

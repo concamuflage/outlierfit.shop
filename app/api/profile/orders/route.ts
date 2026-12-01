@@ -42,6 +42,9 @@ type ProfileOrderRow = {
   invoice_number: unknown;
   payment_status: unknown;
   shipment_status: unknown;
+  shipping_carrier: string | null;
+  tracking_number: string | null;
+  shipped_at: Date | null;
   subtotal_usd: unknown;
   shipping_usd: unknown;
   total_usd: unknown;
@@ -68,7 +71,7 @@ async function resolveSessionUserId() {
   return null;
 }
 
-/** Returns order items with their current variant weights for reordering, e.g. 0.05625 kg. */
+/** Returns the customer's orders and tracking details, e.g. a shipped order can show its UPS number. */
 export async function GET() {
   const userId = await resolveSessionUserId();
 
@@ -84,6 +87,9 @@ export async function GET() {
           o.invoice_number,
           o.payment_status,
           o.shipment_status,
+          o.shipping_carrier,
+          o.tracking_number,
+          o.shipped_at,
           o.subtotal_usd,
           o.shipping_usd,
           o.total_usd,
@@ -138,6 +144,9 @@ export async function GET() {
         invoiceNumber: row.invoice_number ? String(row.invoice_number) : null,
         paymentStatus: String(row.payment_status ?? ""),
         shipmentStatus: String(row.shipment_status ?? ""),
+        shippingCarrier: row.shipping_carrier ?? null,
+        trackingNumber: row.tracking_number ?? null,
+        shippedAt: toIsoString(row.shipped_at),
         subtotalUsd: toNumber(row.subtotal_usd),
         shippingUsd: toNumber(row.shipping_usd),
         totalUsd: toNumber(row.total_usd),
@@ -157,7 +166,8 @@ export async function GET() {
               variantExists: Boolean(item.variantExists),
             }))
           : [],
-      }))
+      })),
+      { headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (error) {
     console.error("get profile orders error:", error);

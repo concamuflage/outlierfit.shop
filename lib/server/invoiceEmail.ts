@@ -20,8 +20,8 @@ function isLocalhostUrl(value: string) {
   }
 }
 
-/** Uses explicit APP_URL even for local production builds, e.g. http://localhost:3000/api/profile/orders/1/invoice/pdf. */
-function getInvoiceAppBaseUrl() {
+/** Uses explicit APP_URL for order emails, e.g. http://localhost:3000 in local tests. */
+function getOrderEmailAppBaseUrl() {
   const explicitAppUrl = normalizeAppBaseUrl(getServerEnv("APP_URL"));
   if (explicitAppUrl) return explicitAppUrl;
 
@@ -38,10 +38,23 @@ function getInvoiceAppBaseUrl() {
 }
 
 // Builds the full URL for downloading an invoice PDF for a given order
+/** Builds the invoice PDF URL, e.g. /api/profile/orders/42/invoice/pdf at the app origin. */
 export function buildInvoicePdfLink(orderId: number) {
-  return `${getInvoiceAppBaseUrl()}/api/profile/orders/${encodeURIComponent(String(orderId))}/invoice/pdf`;
+  return `${getOrderEmailAppBaseUrl()}/api/profile/orders/${encodeURIComponent(String(orderId))}/invoice/pdf`;
 }
 
+/** Carries a provider rejection status, e.g. HTTP 403, separately from its potentially sensitive response body. */
+class ResendEmailError extends Error {
+  /** Preserves the response for existing invoice diagnostics. */
+  constructor(readonly status: number, payload: string) {
+    super(`Resend request failed with status ${status}. ${payload}`.trim());
+  }
+}
+
+/** Represents a shipment email failure that can safely be shown to the order admin. */
+export class ShipmentEmailError extends Error {}
+
+/** Sends a Resend message, optionally deduplicating retries by order ID and shipment time. */
 async function sendResendEmail({
   apiKey,
   from,
@@ -49,19 +62,22 @@ async function sendResendEmail({
   subject,
   html,
   text,
+  idempotencyKey,
 }: {
   apiKey: string;
   from: string;
   to: string;
   subject: string;
-  html: string;
+  html?: string;
   text: string;
+  idempotencyKey?: string;
 }) {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
     },
     signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({
@@ -75,7 +91,40 @@ async function sendResendEmail({
 
   if (!response.ok) {
     const payload = await response.text().catch(() => "");
-    throw new Error(`Resend request failed with status ${response.status}. ${payload}`.trim());
+    throw new ResendEmailError(response.status, payload);
+  }
+}
+
+/** Thanks the customer and shares their shipment details, e.g. UPS 1Z999AA10123456784 for order 42. */
+export async function sendShipmentEmail(order: {
+  id: string;
+  email: string;
+  shippingCarrier: string;
+  trackingNumber: string;
+  shippedAt: Date;
+}) {
+  const apiKey = getServerEnv("RESEND_API_KEY");
+  const from = getServerEnv("RESEND_FROM_EMAIL");
+  if (!apiKey || !from) throw new ShipmentEmailError("Shipping email requires RESEND_API_KEY and RESEND_FROM_EMAIL on the app server.");
+
+  const idempotencyKey = `shipment/${order.id}/${order.shippedAt.toISOString()}`;
+  try {
+    await sendResendEmail({
+      apiKey,
+      from,
+      to: order.email,
+      subject: `Your OutlierFit order #${order.id} has shipped`,
+      text: "Hi there,\n\n"
+        + `Thank you for shopping with OutlierFit! We're happy to let you know that your order #${order.id} has shipped.\n\n`
+        + `Shipping company: ${order.shippingCarrier}\nTracking number: ${order.trackingNumber}\n\n`
+        + `You can view your order details at the link below.\n${getOrderEmailAppBaseUrl()}/profile/orders\n\n`
+        + "We hope you enjoy your order!\n\nBest,\nThe OutlierFit team\n",
+      idempotencyKey,
+    });
+  } catch (error) {
+    throw new ShipmentEmailError(error instanceof ResendEmailError
+      ? `Resend rejected the shipping email (HTTP ${error.status}).`
+      : "The app server could not reach Resend.");
   }
 }
 

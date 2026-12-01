@@ -61,6 +61,37 @@ When upgrading an existing PM2 deployment, remove its old process once with
 `pm2 delete project888-api`, then deploy only `project888-web` using the updated
 Jenkins pipeline and ecosystem configuration.
 
+## Product Review Replies
+
+Apply the review-reply migration with `npm run migrate:up`. A verified store
+admin can use **Reply as store** to post one public reply per review.
+
+## Order Fulfillment
+
+Apply the shipment migration with `npm run migrate:up`. Verified order admins
+can access `/admin/orders`.
+
+In **Orders**, enter the shipping company and tracking number for a paid,
+unshipped order, then select **Mark shipped and email**. The customer sees
+the new shipment status and tracking details in **Profile → Orders**. Shipment
+emails use the existing `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `APP_URL`
+settings. If the send fails, the shipment stays saved and the dashboard offers
+**Retry shipping email**.
+
+### Store admin access
+
+In development, set `ADMIN_EMAILS=owner@example.com,support@example.com` in
+`.env.local` to grant order management and review reply access. Restart the dev
+server after editing settings.
+
+Set `ADMIN_EMAILS` in the `outlierfit-staging-env` Secret Manager entry to grant
+staging order, review reply, and referral admin access. The staging test
+admin's password is stored as `ADMIN_PASSWORD`.
+
+Set `ADMIN_EMAILS` in `outlierfit-production-env` for production order
+management and review replies. For example, `owner@example.com` can open
+`/admin/orders` and reply as the store after verifying their account.
+
 ## Cloud Deployment
 
 The new VMs use Nginx and two systemd-managed Next.js ports (3001/3002), rather

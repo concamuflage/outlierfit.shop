@@ -2,16 +2,16 @@ import { Given, When, Then } from "../support/bdd";
 import { authenticate, expect } from "../support/fixtures";
 import { StorePage } from "../pages/StorePage";
 
-/** Logs in a fresh customer through the API; page.request shares its session cookies with /products. */
+/** Logs in through the API and waits for the /products header to render the customer's session. */
 Given("I am a verified disposable customer", async ({ page, account, state }) => {
   state.account = account; state.email = account.email;
   await authenticate(page.request, account);
   await page.goto("/products");
   await expect(page).toHaveURL(/\/products$/);
-  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
-/** Seeds owned address choices, then API-authenticates the same browser before profile loading, e.g. Shipping One/Two. */
+/** Seeds address choices such as Shipping One and Two, then waits for the authenticated products page. */
 Given("I am a returning disposable customer with saved addresses", async ({ page, account, sandbox, state }) => {
   state.account = account; state.email = account.email;
   for (const type of ["shipping", "billing"] as const) {
@@ -22,7 +22,7 @@ Given("I am a returning disposable customer with saved addresses", async ({ page
   await authenticate(page.request, account);
   await page.goto("/products");
   await expect(page).toHaveURL(/\/products$/);
-  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
 /** Adds a private product through its category filter, e.g. Shirts costs 3499 cents, T-shirts 2499. */

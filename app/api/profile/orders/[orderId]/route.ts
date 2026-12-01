@@ -28,6 +28,9 @@ type SingleOrderRow = {
   invoice_number: unknown;
   payment_status: unknown;
   shipment_status: unknown;
+  shipping_carrier: string | null;
+  tracking_number: string | null;
+  shipped_at: Date | null;
   subtotal_usd: unknown;
   shipping_usd: unknown;
   total_usd: unknown;
@@ -72,7 +75,7 @@ type RouteContext = {
   }>;
 };
 
-/** Returns an owned order with actual variant weights, e.g. 0.45 kg for SKU 9653. */
+/** Returns an owned order with fulfillment details, e.g. UPS and its tracking number. */
 export async function GET(_request: Request, context: RouteContext) {
   const session = await getServerSession(authOptions);
   const userId =
@@ -99,6 +102,9 @@ export async function GET(_request: Request, context: RouteContext) {
           o.invoice_number,
           o.payment_status,
           o.shipment_status,
+          o.shipping_carrier,
+          o.tracking_number,
+          o.shipped_at,
           o.subtotal_usd,
           o.shipping_usd,
           o.total_usd,
@@ -180,6 +186,9 @@ export async function GET(_request: Request, context: RouteContext) {
       invoiceNumber: row.invoice_number ? String(row.invoice_number) : null,
       paymentStatus: String(row.payment_status ?? ""),
       shipmentStatus: String(row.shipment_status ?? ""),
+      shippingCarrier: row.shipping_carrier ?? null,
+      trackingNumber: row.tracking_number ?? null,
+      shippedAt: toIsoString(row.shipped_at),
       subtotalUsd: toNumber(row.subtotal_usd),
       shippingUsd: toNumber(row.shipping_usd),
       totalUsd: toNumber(row.total_usd),
@@ -225,7 +234,7 @@ export async function GET(_request: Request, context: RouteContext) {
           variantExists: Boolean(itemRow.variant_exists),
         };
       }),
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("get single profile order error:", error);
     return NextResponse.json({ error: "Unable to load order." }, { status: 500 });

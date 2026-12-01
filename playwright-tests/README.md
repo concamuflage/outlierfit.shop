@@ -11,13 +11,15 @@ Counts include all five password-policy outline rows, not just the outline title
 | Playwright feature | Cases | Checks |
 | --- | ---: | --- |
 | `features/ui/signup_login.feature` | 8 | Unverified/wrong-password rejection, delivery/sender/link, resend, duplicate signup, five invalid passwords |
-| `features/ui/ResetPassword.feature` | 2 | Verified/unverified reset, delivered link, confirmation, new-password login, already-verified link reuse |
+| `features/ui/ResetPassword.feature` | 2 | Verified/unverified reset, delivered reset link, new-password login, verification status after reset |
 | `features/ui/modal.feature` | 1 | Open, switch, and close auth modals |
 | `features/ui/cart.feature` | 1 | Both categories, quantity changes, subtotal, one flat shipping fee |
 | `features/ui/CartAndDrawerSyn.feature` | 2 | Variant IDs, quantities, shipping, and total equality in both directions |
 | `features/ui/checkout.feature` | 2 | Saved/empty addresses, alternative selections, editing, adding shipping and separate billing |
 | `features/ui/paymentDev.feature` | 3 | New-user card payment, webhook fulfillment, invoice email/PDF/link, browser Back and Stripe Back |
-| `features/ui/referral-checkout.feature` | 1 | API signup/login, referral discount, paid total, and invoice code |
+| `features/ui/referral-checkout.feature` | 1 | API login, referral discount, paid total, and invoice code |
+| `features/ui/referral-link-credit.feature` | 1 | Guest referral link, automatic code, two UI payments, credit maturation and redemption, invoice |
+| `features/ui/product-reviews.feature` | 2 | Signup API, purchase-only review eligibility, three published ratings, public average |
 | `features/api/orders-api.feature` | 1 | Order list/detail, paid/unshipped state, item snapshots |
 | `features/api/orders-invoice-api.feature` | 1 | Complete invoice metadata, both addresses, prices, sizes, quantities |
 | `features/api/cart-api.feature` | 1 | Save/retrieve/clear, item IDs, quantities, address selections |
@@ -36,10 +38,8 @@ For example, `features/ui/signup_login.feature` includes:
 
 ```gherkin
 Scenario: User cannot sign up twice with the same email address
-  When I sign up with a unique email and password "StrongPass123A"
-  Then signup should ask me to verify my email
-  When I sign up again with the same email
-  Then signup should show a validation error
+  When I try to sign up with an existing verified email
+  Then signup should say that the account already exists
 ```
 
 Files such as `steps/auth.steps.ts` bind those steps to real actions and assertions. Shared page
@@ -118,7 +118,13 @@ shared with that scenario's browser, and the visible Sign out button confirms th
 browser is authenticated. Saved-address setup uses the same method after seeding
 the scenario's own addresses. No scenario reuses another test's account or session.
 Explicit login steps in signup/password-reset scenarios, the modal-login regression,
-and the full new-user signup-to-payment flow still exercise the UI login form.
+and the new-customer payment scenario still exercise the UI login form.
+
+The sandbox seeds accounts for tests that only need an existing customer.
+`sandbox.account({ mail: true })` creates a Gmail alias and marks its account
+verified in PostgreSQL. `sandbox.account({ mail: true, verified: false })` keeps
+the account unverified so its password reset must verify it. The sandbox can
+update only accounts created by the current test.
 
 Local parallel browser scenarios also use distinct simulated client IPs for
 same-origin `/api/store/auth/*` requests. For example, two signup scenarios have
@@ -139,6 +145,25 @@ test mailbox; every scenario uses a unique plus alias. Polling defaults to 120
 seconds (`GMAIL_POLL_TIMEOUT_MS`), accepts only fresh mail for the recipient, and
 checks link origin instead of silently rewriting a production link to staging.
 
+Only the dedicated signup and resend scenarios send and read verification
+messages. The reset scenarios read reset messages, and the successful card
+payment scenario reads its invoice message.
+
+The order shipping scenario places a paid order through local mock checkout,
+then verifies the admin dashboard, the buyer's order history, and the delivered
+message through the Gmail API. It uses the shipping migration and the existing
+`TEST_REFERRAL_ADMIN_EMAIL` and `ADMIN_PASSWORD` credentials.
+The account must be listed in `ADMIN_EMAILS`. Keep Resend enabled and run against the same origin
+configured in `APP_URL`. From the repository root:
+
+```bash
+PLAYWRIGHT_BASE_URL=http://localhost:3000 RUN_MAIL_TESTS=1 RUN_MOCK_PAYMENT_TESTS=1 \
+npm --prefix playwright-tests test -- features/ui/order-shipping.feature
+```
+
+The local `chromium-shipping` project keeps the video even on success. Open the
+scenario in `npm run report` from `playwright-tests` and select its video attachment.
+
 The resend-verification scenario records the original delivered link without
 opening it, then confirms the resend response and waits for a different link.
 For example, an original token delivered within two seconds of the resend cannot
@@ -158,14 +183,18 @@ the app (Stripe CLI forwarding for localhost, or the staging test webhook).
 Do not use synthetic `cs_test_api_*` IDs, fake successful responses, or test cards
 on production. No test is retried automatically after a payment click.
 
-`features/ui/referral-checkout.feature` creates A and B through the real signup
-API, reads their delivered verification tokens and verifies through the API,
-then reads A's referral code using A's API session. B signs in through
-`page.request`, so the browser uses B's cookies without opening any signup/login
-forms. A private $34.99 shirt with $8.95 shipping and a $5 referral discount must
+`features/ui/referral-checkout.feature` seeds verified accounts A and B and
+reads A's referral code using A's API session. B signs in through
+`page.request` so the browser uses B's session cookies. A private $34.99 shirt
+with $8.95 shipping and a $5 referral discount must
 charge $38.94. Assertions compare the cart, real Stripe payment, owned invoice
 JSON and drawn PDF text (code, discount and total). A cannot read B's invoice.
 The sandbox fixture removes both users and their owned DB data after pass/failure.
+When the test downloads the PDF against localhost outside CI, it saves a
+separate copy in the repository's Git-ignored `.local/playwright-invoices/`
+directory. The test prints the path, for example
+`referral-invoice-order-111-<uuid>.pdf`. Copies survive test cleanup and reruns;
+delete them manually when you no longer need them.
 
 For local runs, stop any Stripe listener forwarding to a different app instance
 that shares this database. In a separate terminal, forward the test-mode webhook
@@ -176,19 +205,39 @@ stripe listen --events checkout.session.completed \
   --forward-to http://localhost:3001/api/stripe/webhook
 ```
 
-The app on port 3001 must use this listener's `STRIPE_WEBHOOK_SECRET`; restart
-it if the secret differs. For example, forwarding to an older build on port
-3000 can record the correct $38.94 payment but leave the referral unlinked.
+Wait for the listener to print `Ready!` and start the app on port 3001 with
+that listener's `STRIPE_WEBHOOK_SECRET`. A successful run shows a forwarded
+`checkout.session.completed` request with HTTP 200. If the checkout status
+stays pending with HTTP 409, check that the listener is forwarding to the same
+port and that the app is using its signing secret.
 
 ```bash
-PLAYWRIGHT_BASE_URL=http://localhost:3001 RUN_MAIL_TESTS=1 RUN_PAYMENT_TESTS=1 \
+PLAYWRIGHT_BASE_URL=http://localhost:3001 RUN_PAYMENT_TESTS=1 \
 npm test -- features/ui/referral-checkout.feature
 ```
 
-This scenario needs the referral migration, Gmail/Resend credentials, a Stripe
-test key with coupon-write permission, and local webhook forwarding. Tags
-`@regression @payment @mail` put it in staging's serial external-service lane;
+This scenario needs the referral migration, a Stripe test key with coupon-write
+permission, and local webhook forwarding. Tags `@regression @payment` put it in
+staging's serial external-service lane;
 production smoke never includes it. No payment is retried automatically.
+
+The local-only `features/ui/referral-link-credit.feature` covers the full earn
+and spend flow. B opens A's link as a guest, signs in with a sandbox account, and
+pays in Stripe Checkout. The fixture
+backdates only B's disposable test order so the existing admin API can record
+delivery 31 days ago and the normal 30-day rule can make A's $5 available.
+A pays through Stripe Checkout and the test verifies the PDF's $5 discount and
+$38.94 total, plus the ledger showing the deduction was entirely store credit.
+Both payments are test mode, and the sandbox cleans up both orders and credits.
+
+Set `TEST_REFERRAL_ADMIN_EMAIL` and `ADMIN_PASSWORD` in the local
+environment for an existing verified test account included in `DEV_ADMIN_EMAILS`.
+With the test-mode webhook listener targeting the same port as the dev app:
+
+```bash
+PLAYWRIGHT_BASE_URL=http://localhost:3000 RUN_PAYMENT_TESTS=1 \
+RUN_REFERRAL_CREDIT_TESTS=1 npm test -- features/ui/referral-link-credit.feature
+```
 
 ```bash
 PLAYWRIGHT_BASE_URL=http://localhost:3100 RUN_PAYMENT_TESTS=1 RUN_MAIL_TESTS=1 \
@@ -202,6 +251,40 @@ PLAYWRIGHT_BASE_URL=http://localhost:3100 RUN_MOCK_PAYMENT_TESTS=1 \
 npm test -- --grep @dev-only
 ```
 
+### Product Review Scenarios
+
+The review feature creates its accounts through the real signup API, marks
+them verified in PostgreSQL, and buys through local mock checkout. From the
+repo root, run `npm run migrate:up` against the same local database the dev server
+uses. The review migrations create the `product_reviews` table and add its
+`admin_reply` column. Start the app with `RESEND_API_KEY=''` to prevent the
+four API signups from using Resend quota:
+
+```bash
+RESEND_API_KEY='' APP_URL=http://localhost:3100 NEXTAUTH_URL=http://localhost:3100 \
+npm run dev -- --port 3100
+```
+
+Then run the feature from the repo root:
+
+```bash
+PLAYWRIGHT_BASE_URL=http://localhost:3100 RUN_MOCK_PAYMENT_TESTS=1 RUN_REVIEW_SIGNUP_TESTS=1 \
+npm --prefix playwright-tests test -- features/ui/product-reviews.feature
+```
+
+The review scenarios use their own product and customers. Ratings of 5, 4, and
+2 display as `3.7 out of 5` to a guest. Run the delivered-mail scenarios against
+a separate server with Resend configured.
+
+The purchase-eligibility scenario signs in with `TEST_REFERRAL_ADMIN_EMAIL`
+and `ADMIN_PASSWORD` to post a store reply. The account must be
+verified and included in `ADMIN_EMAILS`.
+
+The local `chromium-reviews` project retains a video for every `@ProductReviews`
+scenario, including successful runs. Open a review result in `npm run report`
+to watch its recording. To select the review project explicitly, run
+`npm test -- --project=chromium-reviews` with the same review opt-ins.
+
 Production hosts and production-named databases are blocked. For staging, the
 process must also point DB settings at the staging database (for example via a
 local tunnel), and email links must use the staging origin. A fixture's NextAuth
@@ -213,8 +296,17 @@ session is checked against its exact DB user ID before API assertions.
 them. `npm run test:headed`
 opens Chrome; `npm run test:ui` opens Playwright's UI. `npm run report` displays
 `playwright-report`; JUnit output is `test-results/junit.xml`. Failed browser tests
-include a screenshot/video. Keep artifacts private: they can include test mail
-links and hosted Checkout URLs.
+include a screenshot/video. Local recordings and per-scenario artifacts live
+under `$TMPDIR/outlierfit-playwright-<workspace-id>/test-results/` so live writes
+do not trigger Next.js Fast Refresh. Use the HTML report or the attachment path
+printed by Playwright to open them. Local HTML reports play retained videos at
+0.01×, so a 4-second recording takes about 6 minutes 40 seconds at the browser's
+normal speed. The original `video.webm` remains in the run's results directory.
+Staging keeps using `test-results/`.
+Trace archives are retained on staging failures. Local runs skip trace
+packaging by default. To collect one for a focused local run, use
+`npm test -- --trace=retain-on-failure features/ui/cart.feature`.
+Keep artifacts private: they can include test mail links and hosted Checkout URLs.
 
 Tags are `@smoke`, `@regression`, `@api`, `@mail`, `@payment`, and `@dev-only`.
 The default `npm test` run skips mail/payment/mock cases unless their flags are

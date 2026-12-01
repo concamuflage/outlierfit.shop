@@ -41,7 +41,7 @@ type ExistingOrderRow = {
 };
 
 type DailyInvoiceSequenceRow = {
-  sequence_number: unknown;
+  sequence_number: string;
 };
 
 type StripeCheckoutSessionRow = {
@@ -85,14 +85,6 @@ type CartCheckoutRow = {
   color: unknown;
   size: unknown;
 };
-
-function getUtcDayBounds(date: Date) {
-  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const end = new Date(start);
-  end.setUTCDate(end.getUTCDate() + 1);
-
-  return { start, end };
-}
 
 export type StripeCheckoutOrderStatus =
   | {
@@ -850,6 +842,7 @@ export function readStripeCustomerId(
  * Only Stripe payments require a saved Stripe session; dev mock payments use their own reference.
  * Insufficient stock rolls back local order writes; it does not reverse an already captured Stripe payment.
  * Referral reward creation and credit consumption share this transaction, so duplicate webhooks cannot issue $5 twice.
+ * Invoice numbers follow issued numbers, so backdating the payment on OF-20261118-1 still makes the next invoice OF-20261118-2.
  */
 export async function finalizePaidOrder({
   userId,
@@ -1053,22 +1046,21 @@ export async function finalizePaidOrder({
     }
     const persistedPaidAt = new Date(orderInsertResult.rows[0].paid_at);
     const invoiceDatePrefix = createInvoiceNumber(persistedPaidAt);
-    const invoiceDayBounds = getUtcDayBounds(persistedPaidAt);
 
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
       `invoice-sequence:${invoiceDatePrefix}`,
     ]);
 
+    // Issued invoices keep their date prefix even if the payment date is corrected.
     const dailyInvoiceSequenceResult = await client.query<DailyInvoiceSequenceRow>(
       `
-        SELECT COUNT(*) AS sequence_number
+        SELECT (COALESCE(MAX(substring(invoice_number FROM $1)::numeric), 0) + 1)::text AS sequence_number
         FROM orders
-        WHERE paid_at >= $1
-          AND paid_at < $2
+        WHERE invoice_number LIKE $2
       `,
-      [invoiceDayBounds.start, invoiceDayBounds.end]
+      [`^${invoiceDatePrefix}-([0-9]+)$`, `${invoiceDatePrefix}-%`]
     );
-    const invoiceSequenceNumber = Number(dailyInvoiceSequenceResult.rows[0]?.sequence_number ?? 1);
+    const invoiceSequenceNumber = dailyInvoiceSequenceResult.rows[0].sequence_number;
     const invoiceNumber = createInvoiceNumber(persistedPaidAt, invoiceSequenceNumber);
 
     await client.query(

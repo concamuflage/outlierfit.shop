@@ -242,15 +242,19 @@ function accountHandlers(query, email = {}) {
   });
 }
 
-// Native Response migration must retain existing signup, login, and token status codes.
+/** Verifies email/password-only signup returns 201 and preserves verification, login and reset behavior. */
 test("account handlers preserve signup, verification, login and reset behavior", async () => {
   let verified = false;
   let verificationSent = false;
   const writes = [];
-  /** Supplies a synthetic account; e.g. reset reads receive a non-expired hashed token. */
-  async function query(sql) {
+  /** Checks signup persists only credentials; reset reads still receive a non-expired hashed token. */
+  async function query(sql, values) {
     if (/^\s*(CREATE|ALTER)/.test(sql)) return { rows: [] };
-    if (/INSERT INTO users/.test(sql)) return { rows: [{ id: 1, email: "test@example.invalid", first_name: "Test" }] };
+    if (/INSERT INTO users/.test(sql)) {
+      assert.doesNotMatch(sql, /first_name|last_name/);
+      assert.deepEqual(values, ["test@example.invalid", "test-only-hash"]);
+      return { rows: [{ id: 1, email: "test@example.invalid" }] };
+    }
     if (/SELECT id, email, first_name, email_verified/.test(sql)) return { rows: [] };
     if (/SELECT/.test(sql)) return { rows: [{ id: 1, email: "test@example.invalid", email_verified: verified,
       password_hash: "test-only-hash", email_verification_token: "test-hash", password_reset_token: "test-hash",
@@ -259,8 +263,13 @@ test("account handlers preserve signup, verification, login and reset behavior",
     return { rows: [] };
   }
   const auth = accountHandlers(query, { sendVerificationEmail: async () => { verificationSent = true; } });
-  const signup = await auth.signup({ body: { email: "test@example.invalid", password: "Unit-test-only-123!", firstName: "Test", lastName: "User" } });
+  const signup = await auth.signup({ body: { email: "test@example.invalid", password: "Unit-test-only-123!" } });
   assert.equal(signup.status, 201);
+  assert.deepEqual(await signup.json(), {
+    id: 1,
+    email: "test@example.invalid",
+    message: "Check your email to verify your account before signing in.",
+  });
   assert.ok(verificationSent);
   assert.equal((await auth.login({ body: { email: "test@example.invalid", password: "wrong" } })).status, 401);
   assert.equal((await auth.login({ body: { email: "test@example.invalid", password: "test-password" } })).status, 403);

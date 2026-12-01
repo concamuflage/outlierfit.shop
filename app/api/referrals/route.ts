@@ -3,7 +3,7 @@ import { referralUser, validReferralMutation } from "@/lib/server/referralAuth";
 import { getReferralProfile, quoteReferral } from "@/lib/server/referrals";
 import { REFERRAL_COOKIE } from "@/lib/referrals";
 
-/** Returns only the current user's code, bonus statuses and store credit; e.g. balanceCents: 500 means $5. */
+/** Returns the current user's referral details and admin links, e.g. balanceCents: 500 means $5. */
 export async function GET(request: Request) {
   const user = await referralUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   const raw = Number(new URL(request.url).searchParams.get("page") || 1);
   const page = Number.isSafeInteger(raw) && raw > 0 && raw <= 100000 ? raw : 1;
   return Response.json({ ...await getReferralProfile(user.id, new URL(origin).origin, page), isAdmin: user.isAdmin,
+    canManageOrders: user.canManageOrders,
     capturedCode: (await cookies()).get(REFERRAL_COOKIE)?.value || "" }, { headers: { "Cache-Control": "no-store" } });
 }
 

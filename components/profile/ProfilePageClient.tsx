@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useCart } from "@/components/cart/CartContext";
 import ReferralPanel from "@/components/referrals/ReferralPanel";
+import type { ShipmentDetails } from "@/lib/order-shipments";
 
 type Measurement = {
   id: number;
@@ -64,7 +66,7 @@ type AddressForm = {
   phone: string;
 };
 
-type OrderRecord = {
+type OrderRecord = ShipmentDetails & {
   items: Array<{
     productId: number;
     variantId: number;
@@ -644,6 +646,8 @@ function UpperBodyLengthInstructions() {
  * Measurement fields form stacked rows with labels on the left and inputs on the right.
  * Desktop label columns stop at 224px with a 12px gap, keeping inputs close to their titles.
  * The Referrals section mounts its own data panel, e.g. selecting it loads /api/referrals.
+ * A paid order for product 13 links to /products/13#reviews.
+ * Once shipped, the order shows its carrier and tracking number, e.g. UPS 1Z999AA10123456784.
  */
 export default function ProfilePageClient({
   initialSection = "overview",
@@ -655,7 +659,6 @@ export default function ProfilePageClient({
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
-  const [ordersLoaded, setOrdersLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [measurementForm, setMeasurementForm] = useState<MeasurementForm>(emptyMeasurementForm());
@@ -734,13 +737,14 @@ export default function ProfilePageClient({
   }, []);
 
   useEffect(() => {
-    if (activeSection !== "orders" || ordersLoaded) {
+    if (activeSection !== "orders") {
       return;
     }
 
     let cancelled = false;
     const LOAD_ORDERS_TIMEOUT_MS = 10000;
 
+    /** Refetches on each visit to Orders so a recently shipped order shows its latest status. */
     async function loadOrders() {
       setOrdersLoading(true);
       setOrdersError(null);
@@ -761,8 +765,6 @@ export default function ProfilePageClient({
 
         if (!response.ok) {
           setOrdersError(payload?.error ?? "Unable to load orders.");
-          setOrdersLoaded(true);
-          setOrdersLoading(false);
           return;
         }
 
@@ -774,7 +776,6 @@ export default function ProfilePageClient({
         }
       } finally {
         if (!cancelled) {
-          setOrdersLoaded(true);
           setOrdersLoading(false);
         }
       }
@@ -785,7 +786,7 @@ export default function ProfilePageClient({
     return () => {
       cancelled = true;
     };
-  }, [activeSection, ordersLoaded]);
+  }, [activeSection]);
 
   const nextShippingFormIndex =
     profile?.shippingAddresses.length === 0
@@ -1073,6 +1074,14 @@ export default function ProfilePageClient({
                         </div>
                       </div>
 
+                      {order.shippingCarrier && order.trackingNumber ? (
+                        <dl className="mt-4 grid gap-3 rounded-xl border border-zinc-200 bg-white p-3 text-sm sm:grid-cols-3">
+                          <div><dt className="text-zinc-600">Shipping company</dt><dd className="font-medium">{order.shippingCarrier}</dd></div>
+                          <div><dt className="text-zinc-600">Tracking number</dt><dd className="font-medium wrap-anywhere">{order.trackingNumber}</dd></div>
+                          {order.shippedAt ? <div><dt className="text-zinc-600">Shipped on</dt><dd className="font-medium">{formatDateTime(order.shippedAt)}</dd></div> : null}
+                        </dl>
+                      ) : null}
+
                       <div className="mt-4 grid gap-3 text-sm text-zinc-600 sm:grid-cols-3">
                         <div>
                           <div className="text-xs uppercase tracking-[0.2em] text-zinc-500">Subtotal</div>
@@ -1117,6 +1126,14 @@ export default function ProfilePageClient({
                                   <div className="mt-1 text-sm text-zinc-500">
                                     Unit {formatMoney(item.unitPriceUsd)}
                                   </div>
+                                  {order.paymentStatus === "paid" && item.productId > 0 ? (
+                                    <Link
+                                      href={`/products/${item.productId}#reviews`}
+                                      className="mt-2 inline-block text-sm font-medium text-zinc-700 underline underline-offset-2 hover:text-zinc-900"
+                                    >
+                                      Review item
+                                    </Link>
+                                  ) : null}
                                 </div>
                                 {item.variantExists ? (
                                   <button

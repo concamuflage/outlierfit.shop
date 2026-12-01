@@ -18,10 +18,6 @@ const SIGNUP_SUCCESS_MESSAGE = "Check your email to verify your account before s
 const PASSWORD_RESET_REQUEST_MESSAGE =
   "If that account exists, a password reset email has been sent.";
 
-function normalizeName(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function normalizeEmail(email) {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
 }
@@ -110,16 +106,14 @@ async function issuePasswordReset(user) {
   }
 }
 
-/** Handles signup inside Next; valid details return 201 and require email verification as before. */
+/** Registers with `{ email, password }` and returns 201 with the ID, email and verification prompt. */
 exports.signup = async (req) => {
   try {
-    const { email, password, firstName, lastName } = req.body || {};
+    const { email, password } = req.body || {};
     const normalizedEmail = normalizeEmail(email);
-    const normalizedFirstName = normalizeName(firstName);
-    const normalizedLastName = normalizeName(lastName);
 
-    if (!email || !password || !firstName || !lastName) {
-      return Response.json({ error: "Email, password, first name, and last name are required" }, { status: 400 });
+    if (!email || !password) {
+      return Response.json({ error: "Email and password are required" }, { status: 400 });
     }
 
     if (!normalizedEmail) {
@@ -157,16 +151,14 @@ exports.signup = async (req) => {
         INSERT INTO users (
           email,
           password_hash,
-          first_name,
-          last_name,
           email_verified,
           email_verification_token,
           email_verification_expires
         )
-        VALUES ($1, $2, $3, $4, FALSE, NULL, NULL)
-        RETURNING id, email, first_name, last_name
+        VALUES ($1, $2, FALSE, NULL, NULL)
+        RETURNING id, email
       `,
-      [normalizedEmail, passwordHash, normalizedFirstName, normalizedLastName]
+      [normalizedEmail, passwordHash]
     );
 
     const user = result.rows[0];
@@ -175,8 +167,6 @@ exports.signup = async (req) => {
     return Response.json({
       id: user.id,
       email: user.email,
-      firstName: user.first_name,
-      lastName: user.last_name,
       message: SIGNUP_SUCCESS_MESSAGE,
     }, { status: 201 });
   } catch (err) {

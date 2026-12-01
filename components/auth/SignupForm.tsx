@@ -20,15 +20,13 @@ type SignupFormProps = {
 };
 
 /**
- * Signup form UI and client-side submission handler.
- * Creates a user in the backend and prompts for email verification.
+ * Creates an account with email and password, then prompts for email verification.
+ * The page and modal share this form, including local password confirmation.
  */
 export default function SignupForm({ compact = false }: SignupFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -36,7 +34,7 @@ export default function SignupForm({ compact = false }: SignupFormProps) {
 
   /**
    * Submit handler for the signup form.
-   * Validates password confirmation, creates the user, then shows verification instructions.
+   * Validates password confirmation locally, then posts only `{ email, password }`.
    */
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -62,7 +60,7 @@ export default function SignupForm({ compact = false }: SignupFormProps) {
       const res = await fetch(`${CLIENT_API_BASE_PATH}/auth/signup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, firstName, lastName }),
+        body: JSON.stringify({ email, password }),
       });
 
       // If signup fails, show backend error (if any) and stop.
@@ -121,41 +119,6 @@ export default function SignupForm({ compact = false }: SignupFormProps) {
 
       {/* Main form. autoComplete helps password managers. */}
       <form className="mt-6 space-y-4" onSubmit={handleSubmit} autoComplete="on">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="text-xs font-medium text-zinc-600" htmlFor="signup-first-name">
-              First name
-            </label>
-            <input
-              id="signup-first-name"
-              name="given-name"
-              type="text"
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              className="mt-2 w-full rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-sm"
-              placeholder="First"
-              autoComplete="given-name"
-              required
-            />
-          </div>
-          <div>
-            <label className="text-xs font-medium text-zinc-600" htmlFor="signup-last-name">
-              Last name
-            </label>
-            <input
-              id="signup-last-name"
-              name="family-name"
-              type="text"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              className="mt-2 w-full rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-sm"
-              placeholder="Last"
-              autoComplete="family-name"
-              required
-            />
-          </div>
-        </div>
-
         <div>
           <label className="text-xs font-medium text-zinc-600" htmlFor="signup-email">
             Email

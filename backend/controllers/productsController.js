@@ -1,7 +1,29 @@
 const pool = require("../database/pool");
 
+const whiteCottonShirtPhotos = [
+  "/products/9653/1.webp",
+  "/products/9653/2.webp",
+  "/products/9653/3.webp",
+];
+const whiteShortSleevePhotos = [
+  "/products/Z8038/1.webp",
+  "/products/Z8038/2.webp",
+];
+
+/** Applies white shirt gallery updates, e.g. Z8038 shows just the new front and back. */
+function addProductImages(images, row) {
+  if (row.sku === "Z8038" && row.color === "White") {
+    for (const photo of whiteShortSleevePhotos) images.add(photo);
+    return;
+  }
+  if (row.sku === "9653" && row.color === "White") {
+    for (const photo of whiteCottonShirtPhotos) images.add(photo);
+  }
+  if (row.image_link) images.add(row.image_link);
+}
+
 /**
- * Returns a product with variant-specific garment measurements in centimeters.
+ * Returns a product with its gallery and variant-specific garment measurements in centimeters.
  * For example, GET /products/13 includes chest_cm: 102 and weight_kg: 0.05625 for size M.
  * Optional hem circumference is included when recorded, e.g. 108 cm for SKU Z8038 size M.
  * Retail price is recorded in USD, e.g. price_usd: 19.9 for SKU Z8038.
@@ -126,8 +148,7 @@ exports.getProductById = async (req) => {
 
     const v = variantsMap.get(variantId);
 
-    // Add images (unique)
-    if (row.image_link) v.images.add(row.image_link);
+    addProductImages(v.images, row);
   }
 
   product.materials = Array.from(materialsMap.entries()).map(([material, percentage]) => ({
@@ -155,7 +176,7 @@ exports.getProductById = async (req) => {
 
 
 
-/** Lists products in a style with stored USD prices, e.g. lowest_price_usd: 19.9. */
+/** Lists products in a style with USD prices and gallery covers, e.g. /products/9653/1.webp for Shirts. */
 exports.getProductsByStyleName = async (req) => {
   try {
     const { styleName } = req.params;
@@ -165,6 +186,7 @@ exports.getProductsByStyleName = async (req) => {
         products.id AS product_id,
         products.name AS product_name,
         brands.brand,
+        product_variants.sku,
         product_variants.price_usd,
         colors.color,
         product_variant_images.image_link
@@ -203,7 +225,7 @@ exports.getProductsByStyleName = async (req) => {
       const p = productsMap.get(productId);
 
       if (row.color) p.colors.add(row.color);
-      if (row.image_link) p.photos.add(row.image_link);
+      addProductImages(p.photos, row);
 
       if (row.price_usd != null) {
         const price = Number(row.price_usd);
@@ -229,7 +251,7 @@ exports.getProductsByStyleName = async (req) => {
   }
 };
 
-/** Lists the catalog using recorded USD prices, e.g. 49.9 for SKU 9653. */
+/** Lists the catalog with recorded USD prices and case-specific covers, e.g. /products/9653/1.webp for the white shirt. */
 exports.getAllProducts = async () => {
   try {
     const result = await pool.query(
@@ -239,6 +261,7 @@ exports.getAllProducts = async () => {
         products.description,
         brands.brand,
         styles.style,
+        product_variants.sku,
         product_variants.price_usd,
         colors.color,
         product_variant_images.image_link
@@ -279,7 +302,7 @@ exports.getAllProducts = async () => {
       const p = productsMap.get(productId);
 
       if (row.color) p.colors.add(row.color);
-      if (row.image_link) p.photos.add(row.image_link);
+      addProductImages(p.photos, row);
 
       if (row.price_usd != null) {
         const price = Number(row.price_usd);

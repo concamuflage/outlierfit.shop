@@ -1,7 +1,7 @@
-@ReferralCheckout @regression @payment @mail
+@ReferralCheckout @regression @payment
 Feature: Referral checkout
   Scenario: User B buys with user A's referral code and receives the correct invoice
-    Given users A and B are registered and verified through the API
+    Given users A and B are verified disposable customers
     When I retrieve user A's referral code through the API
     And I sign in as user B through the API
     And I add a "Shirts" product to the cart

@@ -1,18 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
 
 type SignupDetails = {
-  firstName: string;
-  lastName: string;
   email: string;
   password: string;
   confirmPassword?: string;
 };
 
+/** Models email/password signup and the subsequent email verification prompt. */
 export class SignupPage {
   readonly page: Page;
   readonly heading: Locator;
-  readonly firstNameInput: Locator;
-  readonly lastNameInput: Locator;
   readonly emailInput: Locator;
   readonly passwordInput: Locator;
   readonly confirmPasswordInput: Locator;
@@ -22,11 +19,10 @@ export class SignupPage {
   readonly resendVerificationButton: Locator;
   readonly signInLink: Locator;
 
+  /** Binds the signup controls on the given page, such as `#signup-email`. */
   constructor(page: Page) {
     this.page = page;
     this.heading = page.getByRole("heading", { name: "Create your account" });
-    this.firstNameInput = page.locator("#signup-first-name");
-    this.lastNameInput = page.locator("#signup-last-name");
     this.emailInput = page.locator("#signup-email");
     this.passwordInput = page.locator("#signup-password");
     this.confirmPasswordInput = page.locator("#signup-confirm-password");
@@ -41,14 +37,6 @@ export class SignupPage {
     await this.page.goto("/signup");
   }
 
-  async fillFirstName(firstName: string) {
-    await this.firstNameInput.fill(firstName);
-  }
-
-  async fillLastName(lastName: string) {
-    await this.lastNameInput.fill(lastName);
-  }
-
   async fillEmail(email: string) {
     await this.emailInput.fill(email);
   }
@@ -61,9 +49,8 @@ export class SignupPage {
     await this.confirmPasswordInput.fill(confirmPassword);
   }
 
+  /** Fills email and password, reusing the password for confirmation unless explicitly overridden. */
   async fillForm(details: SignupDetails) {
-    await this.fillFirstName(details.firstName);
-    await this.fillLastName(details.lastName);
     await this.fillEmail(details.email);
     await this.fillPassword(details.password);
     await this.fillConfirmPassword(details.confirmPassword ?? details.password);

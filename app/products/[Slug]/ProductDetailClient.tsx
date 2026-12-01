@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import ProductGallery from "@/components/products/ProductGallery";
+import ProductReviews from "@/components/products/ProductReviews";
 import ProductInfoPanel, {
   type ProductInfoPanelProduct,
   type GarmentMeasurements,
@@ -49,6 +50,8 @@ const PRODUCT_SIZE_GUIDE_SUFFIX = "/size-guide.png";
  * Renders product variants, photos, and database-backed garment measurements.
  * For example, selecting SKU 9653 size M displays chest 102 cm / 40.2 in and weight 0.06 kg.
  * Adding that variant to the cart uses its recorded $49.90 USD retail price.
+ * All sizes of product 13 share the customer reviews at /products/13#reviews.
+ * White SKUs 9653 and Z8038 display full portraits, including the top of the model's head.
  */
 export default function ProductDetailClient({ slug }: { slug: string }) {
   const { addItem, openCart } = useCart();
@@ -184,6 +187,9 @@ export default function ProductDetailClient({ slug }: { slug: string }) {
     return Array.from(allImages);
   }, [variants]);
 
+  const showFullGalleryPhotos = variants.some(variant =>
+    variant.color === "White" && (variant.sku === "9653" || variant.sku === "Z8038")
+  );
   const galleryInitialIndex = useMemo(() => {
     if (!selectedColorFirstImage) return 0;
     const idx = galleryPhotos.indexOf(selectedColorFirstImage);
@@ -261,6 +267,7 @@ export default function ProductDetailClient({ slug }: { slug: string }) {
             photos={galleryPhotos}
             alt={product.name}
             initialIndex={galleryInitialIndex}
+            imageFit={showFullGalleryPhotos ? "contain" : "cover"}
           />
 
           <div>
@@ -358,6 +365,7 @@ export default function ProductDetailClient({ slug }: { slug: string }) {
             ) : null}
           </div>
         </div>
+        <ProductReviews key={product.product_id} productId={product.product_id} />
       </main>
     </div>
   );

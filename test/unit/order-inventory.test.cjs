@@ -46,7 +46,7 @@ test("paid-order inventory transactions", { skip: process.env.RUN_INVENTORY_DB_T
         payment_provider TEXT, payment_reference TEXT, paid_at TIMESTAMPTZ, currency_code TEXT,
         subtotal_usd NUMERIC, shipping_usd NUMERIC, total_usd NUMERIC, shipping_method TEXT,
         shipping_address_id INTEGER, billing_address_id INTEGER, created_at TIMESTAMPTZ,
-        updated_at TIMESTAMPTZ, invoice_number TEXT, invoice_generated_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ, invoice_number TEXT UNIQUE, invoice_generated_at TIMESTAMPTZ,
         UNIQUE (payment_provider, payment_reference)
       );
       CREATE TABLE orders_variants (
@@ -123,6 +123,17 @@ test("paid-order inventory transactions", { skip: process.env.RUN_INVENTORY_DB_T
       assert.deepEqual(await stock(), [2, 4]);
       assert.equal((await fixture.query("SELECT order_id FROM stripe_checkout_sessions WHERE stripe_session_id='test_a'")).rows[0].order_id, result.orderId);
       assert.equal((await fixture.query("SELECT COUNT(*)::int AS count FROM cart_items")).rows[0].count, 0);
+    });
+
+    /** Keeps OF-20261118-1 occupied after the referral test moves its paid_at into the previous month. */
+    await t.test("backdating a paid order does not reuse its invoice number", async () => {
+      await reset();
+      const first = await finalize("test_a");
+      await fixture.query("UPDATE orders SET paid_at=paid_at-interval '32 days' WHERE id=$1", [first.orderId]);
+      const second = await finalize("test_b");
+      assert.equal(first.invoiceNumber, "OF-20261118-1");
+      assert.equal(second.invoiceNumber, "OF-20261118-2");
+      assert.deepEqual(await stock(), [0, 4]);
     });
 
     // Mock references have no Stripe session, but still create one paid order and deduct once.

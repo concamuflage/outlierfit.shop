@@ -54,6 +54,7 @@ export type ProductInfoPanelProps = {
  * Retail prices come directly from the database, e.g. 19.9 displays as $19.90.
  * The brand is labeled explicitly, e.g. Generic displays as "Brand: Generic".
  * Preserves description line breaks, e.g. size M and size L weight ranges appear on separate lines.
+ * Emphasizes "Asian" in 9653's fit guidance using React text nodes, e.g. "Asian men" shows a bold "Asian".
  */
 export default function ProductInfoPanel({ product, variantControls }: ProductInfoPanelProps) {
   // Missing measurements stay hidden for catalog items created before measurement entry.
@@ -139,7 +140,14 @@ export default function ProductInfoPanel({ product, variantControls }: ProductIn
       {/* Description */}
       <div className="mt-8">
         <h2 className="text-base font-medium">Description</h2>
-        <p className="mt-2 whitespace-pre-line text-sm text-zinc-700">{product.description}</p>
+        <p className="mt-2 whitespace-pre-line text-sm text-zinc-700">
+          {/* Keep catalog text escaped while emphasizing the requested word for the Cotton Shirt. */}
+          {product.sku === "9653"
+            ? product.description?.split(/\b(Asian)\b/).map((part, index) =>
+                part === "Asian" ? <strong key={index}>{part}</strong> : part
+              )
+            : product.description}
+        </p>
       </div>
 
     </div>

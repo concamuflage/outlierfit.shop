@@ -11,25 +11,37 @@ export function testStripe() {
 }
 
 
-/** Captures the real response and reports server errors directly, e.g. Missing APP_URL, before checking Stripe mode. */
+/** Waits for the real checkout response, e.g. a referral coupon and hosted session may take longer than a UI assertion. */
 export async function start(page: Page, stripe: Stripe, userId: number) {
-  let captured: { status: number; sessionId?: string; error?: string } | undefined;
+  let captured: { status: number; sessionId?: string; error?: string } | { failure: string } | undefined;
   const pattern = "**/api/orders/checkout-session";
-  /** Forwards the actual request once; buffering avoids Chrome discarding its body on cross-origin navigation. */
+  /** Forwards once and fulfills before reporting completion so Chrome can follow the hosted Checkout URL. */
   const capture = async (route: Route) => {
-    const response = await route.fetch({ maxRetries: 0 });
-    const body = await response.json();
-    captured = { status: response.status(), sessionId: body.sessionId, error: typeof body.error === "string" ? body.error : undefined };
-    await route.fulfill({ response });
+    try {
+      const response = await route.fetch({ maxRetries: 0, timeout: 45_000 });
+      const body = await response.json().catch(() => null);
+      await route.fulfill({ response });
+      captured = { status: response.status(), sessionId: body?.sessionId, error: typeof body?.error === "string" ? body.error : undefined };
+    } catch (error) {
+      // Playwright transport errors can include the browser's session cookie in the logged headers.
+      captured = { failure: error instanceof Error && error.name === "TimeoutError"
+        ? "Checkout session POST exceeded its 45-second response timeout."
+        : "Could not complete the checkout session POST." };
+      await route.abort().catch(() => undefined);
+    }
   };
   await page.route(pattern, capture);
   try {
     await page.getByRole("button", { name: "Pay with card", exact: true }).click();
-    await expect.poll(() => Boolean(captured)).toBe(true);
+    await expect.poll(() => Boolean(captured), {
+      timeout: 60_000,
+      message: "Pay with card did not produce a checkout session response.",
+    }).toBe(true);
   } finally {
     await page.unroute(pattern, capture);
   }
   const body = captured!;
+  if ("failure" in body) throw new Error(body.failure);
   // A completed HTTP 500 is a server failure, not a missing browser redirect that needs more waiting.
   expect(body.status, body.error || "Checkout session creation failed.").toBe(200);
   expect(body.sessionId).toMatch(/^cs_test_/);

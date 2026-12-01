@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { REFERRAL_BONUS_STATUS_LABELS, type ReferralBonusStatus } from "@/lib/referrals";
 
 type Bonus = {
   id: number;
@@ -8,7 +9,7 @@ type Bonus = {
   referrerEmail: string;
   refereeEmail: string;
   amountCents: number;
-  status: "awaiting_delivery" | "pending" | "available" | "cancelled";
+  status: ReferralBonusStatus;
   deliveredAt: string | null;
   availableAt: string | null;
   createdAt: string;
@@ -17,6 +18,7 @@ type Bonus = {
 };
 type BonusPage = { bonuses: Bonus[]; page: number; hasMore: boolean };
 type Action = "delivered" | "return_started" | "return_received" | "return_cancelled";
+type Filters = { referrer: string; status: ReferralBonusStatus | "" };
 
 const actionLabels: Record<Action, string> = {
   delivered: "Mark delivered",
@@ -24,9 +26,7 @@ const actionLabels: Record<Action, string> = {
   return_received: "Mark return received",
   return_cancelled: "Cancel return",
 };
-const statusLabels: Record<Bonus["status"], string> = {
-  awaiting_delivery: "Awaiting delivery", pending: "Pending", available: "Available", cancelled: "Cancelled",
-};
+const emptyFilters: Filters = { referrer: "", status: "" };
 const buttonClass = "rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-50";
 const inputClass = "mt-2 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900";
 
@@ -50,11 +50,14 @@ function localNow(): string {
 
 /**
  * Provides paginated referral administration inside a separately protected server page.
+ * For example, filtering by "@example.com" and "Pending" returns only matching bonuses across all pages.
  * For example, order 42 can send {orderId: 42, action: "return_started", note: "Customer requested return"}.
  * Authorization and allowed state transitions remain the API's responsibility.
  */
 export default function AdminReferralPanel() {
   const [page, setPage] = useState(1);
+  const [draftFilters, setDraftFilters] = useState<Filters>(emptyFilters);
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [data, setData] = useState<BonusPage | null>(null);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -69,15 +72,18 @@ export default function AdminReferralPanel() {
   const mutation = useRef<AbortController | null>(null);
   const formHeading = useRef<HTMLHeadingElement | null>(null);
 
-  // Page changes and refreshes abort the previous GET so an older page cannot replace the current one.
+  // Page and filter changes abort the previous GET so stale results cannot replace the current ones.
   useEffect(() => {
     const controller = new AbortController();
-    /** Fetches one API page, e.g. GET /api/admin/referrals?page=2. */
+    /** Fetches one filtered page, e.g. GET /api/admin/referrals?page=2&status=pending. */
     async function load() {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetch(`/api/admin/referrals?page=${page}`, { cache: "no-store", signal: controller.signal });
+        const params = new URLSearchParams({ page: String(page) });
+        if (filters.referrer) params.set("referrer", filters.referrer);
+        if (filters.status) params.set("status", filters.status);
+        const response = await fetch(`/api/admin/referrals?${params}`, { cache: "no-store", signal: controller.signal });
         const payload = await response.json();
         if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : "Unable to load referrals.");
         if (!controller.signal.aborted) setData(payload);
@@ -89,7 +95,7 @@ export default function AdminReferralPanel() {
     }
     void load();
     return () => controller.abort();
-  }, [page, revision]);
+  }, [page, revision, filters]);
 
   // Aborting a POST stops client work on unmount, but does not imply the server rolled it back.
   useEffect(() => () => mutation.current?.abort(), []);
@@ -105,6 +111,22 @@ export default function AdminReferralPanel() {
     setActionError(null);
     setLoading(true);
     setRevision((value) => value + 1);
+  }
+
+  /** Restarts at page one with the new criteria; clearing them restores all bonuses. */
+  function changeFilters(next: Filters) {
+    const normalized = { ...next, referrer: next.referrer.trim() };
+    setDraftFilters(normalized);
+    setFilters(normalized);
+    setPage(1);
+    setMessage("");
+    refresh();
+  }
+
+  /** Applies the draft criteria when submitting the filter form, including by pressing Enter. */
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    changeFilters(draftFilters);
   }
 
   /** Opens a clean action form for a row; e.g. selecting order 42 clears order 41's note. */
@@ -178,6 +200,7 @@ export default function AdminReferralPanel() {
   }
 
   const currentData = data?.page === page ? data : null;
+  const hasFilters = Boolean(filters.referrer || filters.status);
 
   return (
     <section aria-labelledby="admin-referrals-heading" className="min-w-0 w-full bg-white text-zinc-900">
@@ -185,12 +208,30 @@ export default function AdminReferralPanel() {
         <h1 id="admin-referrals-heading" className="text-2xl font-semibold">Referral administration</h1>
         <button type="button" className={buttonClass} disabled={loading || saving} onClick={refresh}>Refresh</button>
       </header>
+      <form onSubmit={applyFilters} aria-label="Filter referral bonuses" className="border-b border-zinc-200 py-4">
+        <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-end gap-3">
+          <label className="min-w-0 flex-1 basis-56 text-sm font-medium">Referrer email
+            <input type="search" value={draftFilters.referrer} maxLength={254}
+              onChange={(event) => setDraftFilters({ ...draftFilters, referrer: event.target.value })} className={inputClass} />
+          </label>
+          <label className="min-w-0 flex-1 basis-44 text-sm font-medium">Bonus status
+            <select value={draftFilters.status} onChange={(event) => setDraftFilters({ ...draftFilters, status: event.target.value as Filters["status"] })} className={inputClass}>
+              <option value="">All statuses</option>
+              {Object.entries(REFERRAL_BONUS_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" className={buttonClass} disabled={loading}>Apply filters</button>
+            <button type="button" className={buttonClass} disabled={loading || !(hasFilters || draftFilters.referrer || draftFilters.status)} onClick={() => changeFilters(emptyFilters)}>Clear</button>
+          </div>
+        </fieldset>
+      </form>
       <p role="status" className="mt-3 min-h-5 text-sm text-emerald-700">{message}</p>
       {loading ? <p role="status" className="py-5 text-sm text-zinc-600">Loading referrals...</p> : null}
       {error ? <div role="alert" className="flex flex-wrap items-center gap-3 py-4 text-sm text-red-700"><span>{error}</span><button type="button" className={buttonClass} disabled={loading || saving} onClick={refresh}>Retry</button></div> : null}
       {!loading && !error && currentData ? (
         <>
-          {currentData.bonuses.length === 0 ? <p className="py-6 text-sm text-zinc-600">No referral bonuses on this page.</p> : (
+          {currentData.bonuses.length === 0 ? <p className="py-6 text-sm text-zinc-600">{hasFilters && page === 1 ? "No referral bonuses match these filters." : "No referral bonuses on this page."}</p> : (
             <div role="region" aria-label="Referral administration records" tabIndex={0} className="w-full overflow-x-auto">
               <table className="w-full min-w-[1250px] text-left text-sm">
                 <thead className="border-y border-zinc-200 bg-zinc-50 text-xs text-zinc-600"><tr>
@@ -199,7 +240,7 @@ export default function AdminReferralPanel() {
                 <tbody>{currentData.bonuses.map((bonus) => (
                   <tr key={bonus.id} className={`border-b border-zinc-200 align-top ${selected?.id === bonus.id ? "bg-zinc-50" : ""}`}>
                     <td className="p-3">#{bonus.orderId}</td><td className="max-w-52 break-all p-3">{bonus.referrerEmail}</td><td className="max-w-52 break-all p-3">{bonus.refereeEmail}</td><td className="whitespace-nowrap p-3">{money(bonus.amountCents)}</td>
-                    <td className="p-3">{statusLabels[bonus.status]}</td><td className="p-3 break-words">{bonus.shipmentStatus}</td><td className="p-3 break-words">{bonus.paymentStatus}</td><td className="p-3">{dateLabel(bonus.createdAt)}</td><td className="p-3">{dateLabel(bonus.deliveredAt)}</td><td className="p-3">{dateLabel(bonus.availableAt)}</td>
+                    <td className="p-3">{REFERRAL_BONUS_STATUS_LABELS[bonus.status]}</td><td className="p-3 break-words">{bonus.shipmentStatus}</td><td className="p-3 break-words">{bonus.paymentStatus}</td><td className="p-3">{dateLabel(bonus.createdAt)}</td><td className="p-3">{dateLabel(bonus.deliveredAt)}</td><td className="p-3">{dateLabel(bonus.availableAt)}</td>
                     <td className="p-3"><button type="button" className={buttonClass} disabled={saving} aria-label={`Update order ${bonus.orderId}`} onClick={() => selectOrder(bonus)}>Update</button></td>
                   </tr>
                 ))}</tbody>

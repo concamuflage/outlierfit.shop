@@ -2,15 +2,21 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import pool from "@/backend/database/pool";
 import { isReferralAdmin } from "@/lib/server/referrals";
+import { isStoreAdmin } from "@/lib/server/storeAdmin";
 
-/** Resolves the current verified DB account; admin access never trusts a request email or browser flag. */
+/** Resolves verified admin permissions, e.g. ADMIN_EMAILS=shipping@example.com grants fulfillment access. */
 export async function referralUser() {
   const session = await getServerSession(authOptions);
   const id = Number(session?.user?.id);
   if (!Number.isSafeInteger(id) || id <= 0) return null;
-  const result = await pool.query("SELECT id,email FROM users WHERE id=$1 AND email_verified=true", [id]);
+  const result = await pool.query("SELECT id,email,deleted_at FROM users WHERE id=$1 AND email_verified=true", [id]);
   const user = result.rows[0];
-  return user ? { id, email: String(user.email), isAdmin: isReferralAdmin(user.email) } : null;
+  if (!user) return null;
+
+  const email = String(user.email);
+  const isAdmin = isReferralAdmin(email);
+  const canManageOrders = !user.deleted_at && isStoreAdmin(email);
+  return { id, email, isAdmin, canManageOrders };
 }
 
 /** Rejects cross-site mutations, e.g. an evil.example form cannot apply credit using a customer's session cookie. */

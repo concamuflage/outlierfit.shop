@@ -21,6 +21,37 @@ function load(relative, mocks = {}) {
 }
 const policy = load("lib/referrals.ts");
 
+/** Checks the admin filter contract, e.g. a padded email search still filters pending bonuses on page two. */
+test("admin referral filters are validated and only available to admins", async () => {
+  let isAdmin = true;
+  const calls = [];
+  const route = load("app/api/admin/referrals/route.ts", {
+    "@/lib/referrals": policy,
+    "@/lib/server/referralAuth": {
+      /** Models the same signed-in account with and without admin access. */
+      referralUser: async () => ({ id: 1, isAdmin }),
+    },
+    "@/lib/server/referrals": {
+      /** Records what the route forwards to the bonus query without connecting to PostgreSQL. */
+      listReferralBonuses: async (...args) => {
+        calls.push(args);
+        return { bonuses: [], page: args[1], hasMore: false };
+      },
+    },
+  });
+  const url = "http://localhost/api/admin/referrals";
+  const response = await route.GET(new Request(`${url}?page=2&referrer=%20Owner%40Example.invalid%20&status=pending`));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(calls, [[null, 2, { referrer: "Owner@Example.invalid", status: "pending" }]]);
+  for (const query of ["status=paid", "status=toString", `referrer=${"a".repeat(255)}`]) {
+    assert.equal((await route.GET(new Request(`${url}?${query}`))).status, 400);
+  }
+  isAdmin = false;
+  assert.equal((await route.GET(new Request(`${url}?status=pending`))).status, 403);
+  assert.equal(calls.length, 1);
+});
+
 /** Uses the actual policy functions, e.g. $24.99 - $5 referral - $5 credit leaves $14.99 merchandise. */
 test("referral codes and integer-cent benefits", () => {
   const code = "OF" + "A".repeat(20);
@@ -35,12 +66,20 @@ test("referral codes and integer-cent benefits", () => {
   assert.throws(() => policy.referralAmounts(2499, false, NaN, true), /balance/);
 });
 
-/** Proves allowlisted email alone never grants production admin access, including case-insensitive local matching. */
-test("referral admin is a development-only server allowlist", () => {
-  const original = { NODE_ENV: process.env.NODE_ENV, APP_ENV: process.env.APP_ENV, DEV_ADMIN_EMAILS: process.env.DEV_ADMIN_EMAILS };
+/** Checks local and staging grants, e.g. a staging admin receives no grant at https://outlierfit.shop. */
+test("referral admin allowlists are scoped to local development and staging", () => {
+  const original = {
+    NODE_ENV: process.env.NODE_ENV,
+    APP_ENV: process.env.APP_ENV,
+    APP_URL: process.env.APP_URL,
+    DEV_ADMIN_EMAILS: process.env.DEV_ADMIN_EMAILS,
+    ADMIN_EMAILS: process.env.ADMIN_EMAILS,
+  };
   const service = load("lib/server/referrals.ts", { "@/backend/database/pool": {}, "@/lib/referrals": policy });
   try {
     process.env.DEV_ADMIN_EMAILS = " zhanlian@bu.edu , second@example.invalid ";
+    process.env.ADMIN_EMAILS = " staging-admin@example.invalid ";
+    process.env.APP_URL = "http://localhost:3000";
     process.env.NODE_ENV = "development";
     delete process.env.APP_ENV;
     assert.equal(service.isReferralAdmin("ZHANLIAN@BU.EDU"), true);
@@ -53,6 +92,14 @@ test("referral admin is a development-only server allowlist", () => {
     }
     process.env.APP_ENV = "development";
     assert.equal(service.isReferralAdmin("zhanlian@bu.edu"), true);
+    process.env.APP_ENV = "staging";
+    process.env.APP_URL = "https://staging.outlierfit.shop/";
+    assert.equal(service.isReferralAdmin("STAGING-ADMIN@EXAMPLE.INVALID"), true);
+    assert.equal(service.isReferralAdmin("zhanlian@bu.edu"), false);
+    for (const origin of ["https://outlierfit.shop", "https://staging.outlierfit.shop.example.invalid"]) {
+      process.env.APP_URL = origin;
+      assert.equal(service.isReferralAdmin("staging-admin@example.invalid"), false);
+    }
   } finally {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -128,7 +175,7 @@ test("referral invoice includes its code and net total before and after payment 
   }
 });
 
-/** Tests actual SQL maturity and parallel credit holds in an isolated local schema; opt in with RUN_REFERRAL_DB_TESTS=1. */
+/** Tests SQL maturity, parallel credit holds and admin filters in an isolated schema; opt in with RUN_REFERRAL_DB_TESTS=1. */
 test("referral delivery, returns, refunds and concurrent credit reservations", { skip: process.env.RUN_REFERRAL_DB_TESTS !== "1" }, async () => {
   const { getServerEnv } = require("../../backend/env");
   assert.ok(["localhost", "127.0.0.1"].includes(getServerEnv("PGHOST")), "Integration fixture is local-only");
@@ -195,6 +242,18 @@ test("referral delivery, returns, refunds and concurrent credit reservations", {
     assert.equal((await service.referralBalance(1)).balanceCents, 500);
     await fixture.query("UPDATE orders SET referral_disqualified=true WHERE id=1");
     assert.equal((await service.referralBalance(1)).balanceCents, 0);
+
+    // Put 51 newer, unrelated bonuses ahead of order 1 so post-pagination filtering would miss it.
+    await fixture.query(`INSERT INTO orders(id,user_id,delivered_at)
+      SELECT id,2,now()-interval '1 day' FROM generate_series(100,150) AS ids(id)`);
+    await fixture.query(`INSERT INTO referral_rewards(order_id,referrer_id,created_at)
+      SELECT id,3,now()+interval '1 day' FROM generate_series(100,150) AS ids(id)`);
+    const filtered = await service.listReferralBonuses(null, 1, { referrer: "OWNER@EXAMPLE", status: "cancelled" });
+    assert.deepEqual(filtered.bonuses.map(bonus => Number(bonus.orderId)), [1]);
+    assert.equal(filtered.hasMore, false);
+    assert.equal((await service.listReferralBonuses(null, 1, { referrer: "owner", status: "pending" })).bonuses.length, 0);
+    assert.equal((await service.listReferralBonuses(null, 2, { status: "pending" })).bonuses.length, 1);
+    assert.equal((await service.listReferralBonuses(null, 1, { referrer: "%" })).bonuses.length, 0);
   } finally {
     await fixture.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     fixture.release();

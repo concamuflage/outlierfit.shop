@@ -5,23 +5,27 @@ import { findMail, type DeliveredMail } from "./gmailVerificationClient";
 import { expectedResendFromEmail } from "./testEnv";
 import { password } from "./sandbox";
 
-/** Waits for client session initialization before signup, preventing native GET submission before hydration. */
+/** Submits email and password after the session initializes, preventing native GET submission before hydration. */
 export async function signup(page: Page, email: string, value = password) {
   const form = new SignupPage(page);
   const ready = page.waitForResponse(response => new URL(response.url()).pathname === "/api/auth/session" && response.status() === 200);
   await Promise.all([form.goto(), ready]);
   await expect(form.heading).toBeVisible();
-  await form.signup({ email, password: value, firstName: "PW", lastName: "Tester" });
+  await form.signup({ email, password: value });
   return form;
 }
 
-/** Waits for the hydrated session provider before login; wrong passwords still require an actual UI error. */
+/** Waits for both page initialization and the credentials response, including a rejected password. */
 export async function login(page: Page, email: string, value = password) {
   const form = new LoginPage(page);
   const ready = page.waitForResponse(response => new URL(response.url()).pathname === "/api/auth/session" && response.status() === 200);
   await Promise.all([form.goto(), ready]);
   await expect(form.heading).toBeVisible();
-  await form.login(email, value);
+  await Promise.all([
+    page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname === "/api/auth/callback/credentials", { timeout: 45_000 }),
+    form.login(email, value),
+  ]);
   return form;
 }
 

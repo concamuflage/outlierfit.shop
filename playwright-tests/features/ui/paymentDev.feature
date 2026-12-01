@@ -2,11 +2,8 @@
 Feature: Stripe payment
   @mail
   Scenario: A new user can complete a successful card payment through Stripe Checkout
-    Given I open the signup page
-    When I sign up with a unique email and password "StrongPass123A"
-    Then signup should ask me to verify my email
-    When I verify the generated email through the delivered message
-    And I log in with the generated email and password "StrongPass123A"
+    Given I have a disposable Gmail account that is verified
+    When I log in with the generated email and password "StrongPass123A"
     Then I should be authenticated on the products page
     When I add a "Shirts" product to the cart
     And I view the cart from the drawer

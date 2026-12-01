@@ -44,15 +44,31 @@ export class Sandbox {
     return email;
   }
 
-  /** Seeds a unique verified account instead of changing the configured shared user's cart or addresses. */
-  async account(mail = false): Promise<Account> {
+  /** Seeds an owned account without sending mail. For example, { mail: true, verified: false } gives reset tests an unverified Gmail alias. */
+  async account({ mail = false, verified = true } = {}): Promise<Account> {
     const email = this.email(mail);
     const { rows } = await this.db.query(
-      "INSERT INTO users(email,password_hash,first_name,last_name,email_verified) VALUES($1,$2,'PW','Tester',true) RETURNING id",
+      "INSERT INTO users(email,password_hash,first_name,last_name,email_verified) VALUES($1,$2,'PW','Tester',false) RETURNING id",
       [email, await hash(password, 10)],
     );
-    this.users.add(rows[0].id);
-    return { id: rows[0].id, email, password };
+    const account = { id: Number(rows[0].id), email, password };
+    this.users.add(account.id);
+    if (verified) await this.markEmailVerified(account);
+    return account;
+  }
+
+  /** Verifies an owned fixture in PostgreSQL and clears its verification token, e.g. account 42 is ready to sign in. */
+  async markEmailVerified(account: Account) {
+    if (!this.users.has(account.id) || !this.emails.has(account.email)) {
+      throw new Error("Email verification requires an account owned by this test.");
+    }
+    const result = await this.db.query(
+      `UPDATE users
+       SET email_verified = true, email_verification_token = NULL, email_verification_expires = NULL
+       WHERE id = $1 AND email = $2 AND deleted_at IS NULL`,
+      [account.id, account.email],
+    );
+    if (result.rowCount !== 1) throw new Error("Expected to verify exactly one active test account.");
   }
 
   /** Creates an isolated product using existing taxonomy, e.g. one $34.99 Shirts variant with stock 20. */

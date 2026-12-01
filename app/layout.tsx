@@ -9,6 +9,13 @@ import PageTitle from "@/components/layout/PageTitle";
 import Providers from "@/app/providers";
 
 const GOOGLE_TAG_ID = "G-SBD4K910T7";
+const SITE_NAME = "OutlierFit";
+const socialPreview = {
+  url: "/social-preview.jpg?v=4",
+  width: 1200,
+  height: 630,
+  alt: "OutlierFit, clothes for shorter men, alongside a model wearing a white long-sleeve shirt.",
+};
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -21,8 +28,21 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OutlierFit",
-  description: "Mainstream Brands for Shorter Men",
+  metadataBase: new URL("https://outlierfit.shop"),
+  title: SITE_NAME,
+  description: "Clothes for shorter men",
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "en_US",
+    // Next resolves "./" against the shared page, e.g. /products/13 keeps its own preview URL.
+    url: "./",
+    images: [{ ...socialPreview, type: "image/jpeg" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: [socialPreview],
+  },
 };
 
 export default function RootLayout({

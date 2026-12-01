@@ -37,10 +37,27 @@ type PdfCommand = string;
 const BUSINESS_EMAIL = "apple_banana_2026@proton.me";
 const BUSINESS_WEBSITE = "www.outlierfit.shop";
 
-function toPdfSafeText(value: string) {
+// Helvetica-Bold StandardEncoding advances for printable ASCII (32-126), in thousandths of an em.
+const HELVETICA_BOLD_ASCII_WIDTHS = [
+  278, 333, 474, 556, 556, 889, 722, 278, 333, 333, 389, 584, 278, 333, 278, 278, // Space through slash
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, // 0-9
+  333, 333, 584, 584, 584, 611, 975, // Colon through at sign
+  722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, // A-Z
+  333, 278, 333, 584, 556, 278, // Opening bracket through grave accent
+  556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, // a-z
+  389, 280, 389, 584, // Opening brace through tilde
+];
+
+/** Keeps the printable text shared by measurement and drawing, e.g. "Café" becomes "Cafe". */
+function toPdfAscii(value: string) {
   return value
     .normalize("NFKD")
-    .replace(/[^\x20-\x7E]/g, "")
+    .replace(/[^\x20-\x7E]/g, "");
+}
+
+/** Escapes PDF string delimiters without changing the glyphs drawn, e.g. "(USPS)" retains its parentheses. */
+function toPdfSafeText(value: string) {
+  return toPdfAscii(value)
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
     .replace(/\)/g, "\\)");
@@ -120,6 +137,15 @@ function pdfText(x: number, y: number, text: string, options?: { size?: number; 
     `(${toPdfSafeText(text)}) Tj`,
     "ET",
   ].join("\n");
+}
+
+/** Right-aligns bold text using glyph advances, so a referral code and "$38.94" end at the same column. */
+function pdfBoldRightText(rightX: number, y: number, text: string, size: number, color?: [number, number, number]) {
+  let width = 0;
+  for (const char of toPdfAscii(text)) {
+    width += HELVETICA_BOLD_ASCII_WIDTHS[char.charCodeAt(0) - 32];
+  }
+  return pdfText(rightX - (width * size) / 1000, y, text, { size, font: "F2", color });
 }
 
 function pdfLine(x1: number, y1: number, x2: number, y2: number, color: [number, number, number], width = 1) {
@@ -207,7 +233,7 @@ export function createInvoiceNumber(date = new Date(), sequenceNumber?: number |
   return `OF-${stamp}${sequence}`;
 }
 
-/** Renders paid invoice details, e.g. referral code OF... and a $5 discount yielding a $38.94 paid total. */
+/** Renders paid invoice details, aligning the referral code, discount and $38.94 total to a shared right edge. */
 export function buildInvoicePdf(payload: InvoicePayload) {
   const pageWidth = 612;
   const pageHeight = 792;
@@ -288,15 +314,7 @@ export function buildInvoicePdf(payload: InvoicePayload) {
 
   commands.push(pdfText(cardX + 26, itemTopY + 22, "Item", { size: 10, font: "F2", color: [0.42, 0.44, 0.49] }));
   commands.push(pdfText(cardX + 250, itemTopY + 22, "Details", { size: 10, font: "F2", color: [0.42, 0.44, 0.49] }));
-  const totalHeader = "Line total";
-  commands.push(
-    pdfText(
-      rightColumnX - estimateTextWidth(totalHeader, 10),
-      itemTopY + 22,
-      totalHeader,
-      { size: 10, font: "F2", color: [0.42, 0.44, 0.49] }
-    )
-  );
+  commands.push(pdfBoldRightText(rightColumnX, itemTopY + 22, "Line total", 10, [0.42, 0.44, 0.49]));
   commands.push(pdfLine(cardX + 26, itemTopY + 12, cardX + contentWidth - 26, itemTopY + 12, [0.9, 0.91, 0.93]));
 
   for (const item of payload.items) {
@@ -311,7 +329,7 @@ export function buildInvoicePdf(payload: InvoicePayload) {
 
     commands.push(pdfText(cardX + 26, currentItemY, item.name, { size: 11, font: "F2" }));
     const lineTotal = formatUsd(item.unitPriceUsd * item.quantity);
-    commands.push(pdfText(rightColumnX - estimateTextWidth(lineTotal, 11), currentItemY, lineTotal, { size: 11, font: "F2" }));
+    commands.push(pdfBoldRightText(rightColumnX, currentItemY, lineTotal, 11));
     currentItemY = drawWrappedText(commands, cardX + 250, currentItemY, itemColumnWidth - 340, itemDetails, {
       size: 10,
       color: [0.42, 0.44, 0.49],
@@ -340,10 +358,7 @@ export function buildInvoicePdf(payload: InvoicePayload) {
       font: emphasize ? "F2" : "F1",
       color: emphasize ? [0.1, 0.1, 0.1] : [0.32, 0.34, 0.39],
     }));
-    commands.push(pdfText(rightColumnX - estimateTextWidth(value, emphasize ? 13 : 11), totalsY, value, {
-      size: emphasize ? 13 : 11,
-      font: "F2",
-    }));
+    commands.push(pdfBoldRightText(rightColumnX, totalsY, value, emphasize ? 13 : 11));
     totalsY -= emphasize ? 24 : 18;
   }
 
