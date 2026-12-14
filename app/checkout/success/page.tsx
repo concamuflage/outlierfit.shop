@@ -12,12 +12,12 @@ import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useCart } from "@/components/cart/CartContext";
-import { OpenAIAdsPurchase } from "@/components/analytics/OpenAIAds";
+import PurchaseConversions from "@/components/analytics/PurchaseConversions";
 
 const FINALIZE_REQUEST_TIMEOUT_MS = 5000;
 
 
-/** Displays webhook order status and requests paid-order measurement, e.g. orderId=174 is verified server-side. */
+/** Displays webhook order status and verifies receipts for Google/OpenAI Ads, e.g. orderId=174 is checked server-side. */
 function CheckoutSuccessPageContent() {
   // Read query parameters returned from Stripe redirect
   const searchParams = useSearchParams();
@@ -174,7 +174,7 @@ function CheckoutSuccessPageContent() {
   // Render UI based on loading, success, or error states
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900">
-      <OpenAIAdsPurchase orderId={orderId} />
+      <PurchaseConversions orderId={orderId} />
       <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
         <section className="rounded-[2rem] border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
           {loading ? (

@@ -1,7 +1,7 @@
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { loginAccount } from "@/lib/server/storeApi";
-import { isUserEmailVerified } from "@/lib/server/authUserStore";
+import { getUserSessionState } from "@/lib/server/authUserStore";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -11,7 +11,7 @@ export const authOptions: NextAuthOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      /** Checks credentials inside Next; an unverified account receives the existing verification error. */
+      /** Binds sign-in to the checked password version, e.g. a concurrent reset cannot upgrade an old login. */
       async authorize(credentials, request) {
         if (!credentials?.email || !credentials?.password) return null;
         const response = await loginAccount(
@@ -27,36 +27,44 @@ export const authOptions: NextAuthOptions = {
         if (payload.emailVerified === false) {
           throw new Error("Please verify your email before signing in.");
         }
+        if (!Number.isSafeInteger(payload.sessionVersion) || payload.sessionVersion < 0) return null;
         return {
           id: String(payload.id),
           email: payload.email,
           name: [payload.firstName, payload.lastName].filter(Boolean).join(" ").trim() || payload.email,
           verifiedEmail: true,
+          sessionVersion: payload.sessionVersion,
         };
       },
     }),
   ],
   session: { strategy: "jwt" },
   callbacks: {
-    /** Revalidates account status on session access; deleting a user invalidates their verified session. */
+    /** Rejects revoked and legacy sessions, e.g. JWT version 2 fails after the database advances to 3. */
     async jwt({ token, user }) {
       if (user?.id) {
         token.userId = user.id;
-        token.verifiedEmail = user.verifiedEmail === true;
+        token.sessionVersion = user.sessionVersion;
       }
+      token.verifiedEmail = false;
       if (typeof token.userId === "string") {
         try {
-          token.verifiedEmail = await isUserEmailVerified(token.userId);
+          const current = await getUserSessionState(token.userId);
+          // Never adopt the database version on renewal or from a client session-update payload.
+          // Legacy cookies without a version must sign in again instead of surviving a past reset.
+          token.verifiedEmail = current?.verifiedEmail === true &&
+            Number.isSafeInteger(token.sessionVersion) && token.sessionVersion === current.sessionVersion;
         } catch (error) {
-          console.error("email verification session check error:", error);
+          console.error("account session check error:", error);
           token.verifiedEmail = false;
         }
       }
+      if (!token.verifiedEmail) delete token.userId;
       return token;
     },
-    /** Exposes the verified user ID, e.g. token.userId "60" becomes session.user.id "60". */
+    /** Exposes only a revalidated identity, e.g. a revoked version returns a session without user. */
     async session({ session, token }) {
-      if (token.verifiedEmail === false) return { ...session, user: undefined };
+      if (token.verifiedEmail !== true || typeof token.userId !== "string") return { ...session, user: undefined };
       if (session.user && typeof token.userId === "string") session.user.id = token.userId;
       return session;
     },

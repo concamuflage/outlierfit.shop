@@ -27,6 +27,7 @@ function addProductImages(images, row) {
  * For example, GET /products/13 includes chest_cm: 102 and weight_kg: 0.05625 for size M.
  * Optional hem circumference is included when recorded, e.g. 108 cm for SKU Z8038 size M.
  * Retail price is recorded in USD, e.g. price_usd: 19.9 for SKU Z8038.
+ * Internal purchasing costs are excluded from both the query and public response.
  */
 exports.getProductById = async (req) => {
   const { id } = req.params;
@@ -35,7 +36,6 @@ exports.getProductById = async (req) => {
     `SELECT 
       product_variants.id AS variant_id,
       product_variants.sku,
-      product_variants.cost_rmb,
       product_variants.price_usd,
       product_variants.weight_kg,
       product_variants.chest AS garment_chest_cm,
@@ -138,7 +138,6 @@ exports.getProductById = async (req) => {
           hem_circumference_cm:
             row.garment_hem_circumference_cm == null ? null : Number(row.garment_hem_circumference_cm),
         },
-        cost_rmb: row.cost_rmb === null || row.cost_rmb === undefined ? null : Number(row.cost_rmb),
         price_usd: row.price_usd == null ? null : Number(row.price_usd),
         weight_kg: row.weight_kg == null ? null : Number(row.weight_kg),
         qty: row.qty === null || row.qty === undefined ? null : Number(row.qty),
@@ -164,7 +163,6 @@ exports.getProductById = async (req) => {
     height_cm: v.height_cm,
     chest_cm: v.chest_cm,
     garment_measurements: v.garment_measurements,
-    cost_rmb: v.cost_rmb,
     price_usd: v.price_usd,
     weight_kg: v.weight_kg,
     qty: v.qty,

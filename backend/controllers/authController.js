@@ -22,6 +22,7 @@ function normalizeEmail(email) {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
 }
 
+/** Bootstraps account columns, e.g. existing users start with session_version 0. */
 const ensureUsersTable = async () => {
   await pool.query(
     `CREATE TABLE IF NOT EXISTS users (
@@ -45,6 +46,7 @@ const ensureUsersTable = async () => {
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_expires TIMESTAMP");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_token TEXT");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires TIMESTAMP");
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0 CHECK (session_version >= 0)");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_email TEXT");
 };
@@ -175,7 +177,7 @@ exports.signup = async (req) => {
   }
 };
 
-/** Checks a password and verification state; an unverified account returns 403, not a session. */
+/** Checks credentials and returns their session version, e.g. version 2 cannot mint a version 3 login. */
 exports.login = async (req) => {
   try {
     const { email, password } = req.body || {};
@@ -194,6 +196,7 @@ exports.login = async (req) => {
           first_name,
           last_name,
           password_hash,
+          session_version,
           email_verified
         FROM users
         WHERE email = $1
@@ -227,6 +230,7 @@ exports.login = async (req) => {
       firstName: user.first_name,
       lastName: user.last_name,
       emailVerified: user.email_verified,
+      sessionVersion: user.session_version,
     });
   } catch (err) {
     console.error("login error:", err);
@@ -377,7 +381,7 @@ exports.requestPasswordReset = async (req) => {
   }
 };
 
-/** Consumes a valid reset token and strong password; an invalid token returns 400. */
+/** Consumes a reset token once and revokes existing sessions, e.g. version 2 becomes 3 with the new password. */
 exports.resetPassword = async (req) => {
   try {
     const email = normalizeEmail(req.body?.email);
@@ -432,19 +436,29 @@ exports.resetPassword = async (req) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    await pool.query(
+    const reset = await pool.query(
       `
         UPDATE users
         SET password_hash = $2,
+            session_version = session_version + 1,
             password_reset_token = NULL,
             password_reset_expires = NULL,
             email_verified = TRUE,
             email_verification_token = NULL,
             email_verification_expires = NULL
         WHERE id = $1
+          AND password_reset_token = $3
+          AND password_reset_expires > NOW()
+          AND deleted_at IS NULL
+        RETURNING id
       `,
-      [user.id, passwordHash]
+      [user.id, passwordHash, hashedToken]
     );
+
+    // Recheck at the write boundary: simultaneous requests must not reuse the same reset link.
+    if (reset.rows.length === 0) {
+      return Response.json({ error: "Invalid or expired reset link." }, { status: 400 });
+    }
 
     return Response.json({ message: "Your password has been reset. You can now sign in." });
   } catch (err) {

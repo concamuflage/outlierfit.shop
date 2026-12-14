@@ -61,6 +61,15 @@ When upgrading an existing PM2 deployment, remove its old process once with
 `pm2 delete project888-api`, then deploy only `project888-web` using the updated
 Jenkins pipeline and ecosystem configuration.
 
+Password resets revoke existing JWT sessions using `users.session_version`.
+Apply `npm run migrate:up` before deploying the session-version change. Existing
+cookies without a version require a fresh login once; a later password reset
+advances the version (for example, 0 to 1) and rejects all older device sessions.
+For isolated SQL regression checks, set `SESSION_REVOCATION_TEST_DATABASE_URL`
+to a disposable PostgreSQL database and run
+`node --test test/unit/security-remediation.test.cjs`. The test creates and drops
+its own schema; never point test database settings at production.
+
 ## Product Review Replies
 
 Apply the review-reply migration with `npm run migrate:up`. A verified store
@@ -93,6 +102,15 @@ management and review replies. For example, `owner@example.com` can open
 `/admin/orders` and reply as the store after verifying their account.
 
 ## Cloud Deployment
+
+Production runs on `outlierfit-production` in `us-central1-a`, using `e2-small`
+(2 GiB RAM, shared CPU) following the December 13, 2026 cost reduction for
+10–100 daily visitors. Its 20 GB persistent disk and reserved public IP
+`34.30.130.197` were retained. For example, at 730 hours/month, published
+[US-central E2 pricing](https://cloud.google.com/products/compute/pricing/general-purpose)
+puts VM compute near $12.23/month, down from $48.92 for `e2-standard-2`;
+disk, IP, network and other project charges are separate. Builds still run on
+Jenkins, rather than on the smaller production VM.
 
 The new VMs use Nginx and two systemd-managed Next.js ports (3001/3002), rather
 than running the application in the Jenkins workspace. Jenkins checks out

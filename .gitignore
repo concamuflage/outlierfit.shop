@@ -24,6 +24,8 @@
 # misc
 .DS_Store
 *.pem
+# Private document formerly stored here must never be added back to the public web root.
+/public/products/levis/000VT-0000/passport.png
 .idea/
 
 # debug

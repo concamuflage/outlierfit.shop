@@ -181,8 +181,9 @@ test('release helper rejects traversal and unknown environments/actions', () => 
   }
 });
 
-/** Enforces the artifact's confidentiality boundary, e.g. local credentials and the discovered passport never deploy. */
+/** Enforces confidentiality in source and archives, e.g. the former passport URL has no public source file. */
 test('artifact packaging excludes secrets and the sensitive public scan', () => {
+  assert.equal(fs.existsSync(path.resolve(__dirname, '../../public/products/levis/000VT-0000/passport.png')), false);
   const source = fs.readFileSync(path.resolve(__dirname, '../../scripts/deploy/ci.sh'), 'utf8');
   assert.ok(source.includes("--exclude='.env*'"));
   assert.ok(source.includes('--exclude=.local'));

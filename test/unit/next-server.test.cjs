@@ -250,7 +250,7 @@ test("account handlers preserve signup, verification, login and reset behavior",
   let verified = false;
   let verificationSent = false;
   const writes = [];
-  /** Checks signup persists only credentials; reset reads still receive a non-expired hashed token. */
+  /** Checks signup credentials and reset consumption, e.g. a successful reset returns its updated user ID. */
   async function query(sql, values) {
     if (/^\s*(CREATE|ALTER)/.test(sql)) return { rows: [] };
     if (/INSERT INTO users/.test(sql)) {
@@ -263,6 +263,7 @@ test("account handlers preserve signup, verification, login and reset behavior",
       password_hash: "test-only-hash", email_verification_token: "test-hash", password_reset_token: "test-hash",
       email_verification_expires: new Date(Date.now() + 60000), password_reset_expires: new Date(Date.now() + 60000) }] };
     writes.push(sql);
+    if (/SET password_hash/.test(sql)) return { rows: [{ id: 1 }] };
     return { rows: [] };
   }
   const auth = accountHandlers(query, { sendVerificationEmail: async () => { verificationSent = true; } });
