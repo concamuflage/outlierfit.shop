@@ -191,3 +191,27 @@ test("password reset atomically revokes devices and rejects token reuse while ne
     finally { await pool.end(); }
   }
 });
+
+/** Prevents static photo overrides after migration, e.g. white Z8038 retains its registered cloud gallery. */
+test("shirt catalog routes preserve registered cloud images for every color", async () => {
+  for (const sku of ["9653", "Z8038"]) {
+    for (const color of ["White", "Black"]) {
+      const photos = [1, 2].map(n => "/api/product-images/" + sku + "/" + n + ".jpg");
+      const controller = load("backend/controllers/productsController.js", {
+        "../database/pool": {
+          /** Supplies joined image rows for one variant, including two registered cloud photos. */
+          query: async () => ({ rows: photos.map(image_link => ({
+            product_id: 13, variant_id: 4, sku, color, size: "M", price_usd: "19.90", image_link,
+          })) }),
+        },
+      });
+      for (const [method, params] of [["getProductById", { id: "13" }],
+        ["getProductsByStyleName", { styleName: "Shirts" }], ["getAllProducts", {}]]) {
+        const response = await controller[method]({ params });
+        assert.equal(response.status, 200);
+        const result = await response.json();
+        assert.deepEqual(method === "getProductById" ? result.variants[0].images : result[0].photos, photos);
+      }
+    }
+  }
+});
