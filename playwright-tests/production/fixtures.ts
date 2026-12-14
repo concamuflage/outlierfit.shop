@@ -6,17 +6,17 @@ export const test = base.extend({
   context: async ({ context, baseURL }, provide) => {
     expect(baseURL).toBe("https://outlierfit.shop");
     const blocked: string[] = [];
-    /** Suppresses known analytics traffic without exempting same-origin writes or lookalike domains. */
+    /** Suppresses tracking SDKs and known collection URLs, e.g. Google /ccm/collect never counts as a store write. */
     await context.route("**/*", async route => {
       const request = route.request();
       const url = new URL(request.url());
       // Discard the SDK as well as collection traffic so real production visits never count as ad activity.
-      if (["https://bzrcdn.openai.com", "https://bzr.openai.com"].includes(url.origin)) {
+      if (["https://bzrcdn.openai.com", "https://bzr.openai.com", "https://www.googletagmanager.com"].includes(url.origin)) {
         await route.abort("blockedbyclient");
         return;
       }
       // Page views generate these POSTs automatically; discard them so smoke runs do not pollute analytics.
-      if (request.method() === "POST" && url.pathname === "/g/collect"
+      if (request.method() === "POST" && /^\/(?:g\/collect|rmkt\/collect\/\d+\/|ccm\/(?:s\/)?collect)$/.test(url.pathname)
         && ["https://www.google-analytics.com", "https://www.google.com"].includes(url.origin)) {
         await route.abort("blockedbyclient");
         return;

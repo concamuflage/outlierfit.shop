@@ -8,14 +8,20 @@ Given("I browse the public product catalog", async ({ page }) => {
   await expect(page.getByTestId("products-filter-all")).toBeVisible();
 });
 
-/** Preserves the original browser smoke's catalog/photo assertions without creating fixture products. */
+/** Waits for lazy photos to decode, e.g. a scrolled-in catalog image must have a positive naturalWidth. */
 Then("the catalog should display products with loaded photos", async ({ page }) => {
   const cards = page.locator('[data-testid^="product-card-"]');
   await expect(async () => { expect(await cards.count()).toBeGreaterThanOrEqual(2); }).toPass({ timeout: 15000 });
   for (const image of await cards.locator("img").all()) {
     await image.scrollIntoViewIfNeeded();
-    await image.evaluate(img => (img as HTMLImageElement).decode());
-    expect(await image.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    const source = await image.getAttribute("src");
+    // Lazy loading may still be starting after scrolling. Keep checking decoding so a permanently
+    // broken photo fails with its URL, e.g. /api/product-images/9653/1.webp, after the loading window.
+    await expect(async () => {
+      await image.evaluate(img => (img as HTMLImageElement).decode());
+      expect(await image.evaluate(img => (img as HTMLImageElement).naturalWidth),
+        `Catalog photo did not decode: ${source}`).toBeGreaterThan(0);
+    }, `Catalog photo failed to load: ${source}`).toPass({ timeout: 15000 });
   }
 });
 

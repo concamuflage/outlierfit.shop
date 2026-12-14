@@ -86,10 +86,16 @@ test("production smoke discards analytics but rejects all other browser writes",
     ["POST", "https://www.google.com/g/collect?v=2"],
     ["GET", "https://bzrcdn.openai.com/sdk/oaiq.min.js"],
     ["POST", "https://bzr.openai.com/conversion"],
+    ["GET", "https://www.googletagmanager.com/gtag/js?id=G-SBD4K910T7"],
+    ["POST", "https://www.google.com/rmkt/collect/18606070440/"],
+    ["POST", "https://www.google.com/ccm/collect"],
+    ["POST", "https://www.google.com/ccm/s/collect"],
   ]);
-  assert.deepEqual(actions, ["continue", "abort", "abort", "abort", "abort"]);
+  assert.deepEqual(actions, ["continue", "abort", "abort", "abort", "abort", "abort", "abort", "abort", "abort"]);
   for (const [method, url] of [
     ["POST", "https://outlierfit.shop/api/cart"],
+    ["POST", "https://outlierfit.shop/ccm/collect"],
+    ["POST", "https://www.google.com.example.invalid/ccm/s/collect"],
     ["POST", "https://outlierfit.shop/g/collect"],
     ["POST", "https://www.google.com.example.invalid/g/collect"],
     ["POST", "https://www.google.com/api/orders"],
