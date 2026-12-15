@@ -1,3 +1,8 @@
+# Git commits
+
+- After each completed change, create a Git commit before reporting completion.
+- For example, after updating AGENTS.md, review the diff and commit the instruction change.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
