@@ -192,11 +192,16 @@ test("password reset atomically revokes devices and rejects token reuse while ne
   }
 });
 
-/** Prevents static photo overrides after migration, e.g. white Z8038 retains its registered cloud gallery. */
-test("shirt catalog routes preserve registered cloud images for every color", async () => {
+/** Checks bucket gallery order across catalog routes, including the two white Z8038 views. */
+test("shirt catalog routes preserve curated white galleries and registered photos for other colors", async () => {
   for (const sku of ["9653", "Z8038"]) {
+    const curated = sku === "9653"
+      ? ["/api/product-images/9653/1.webp", "/api/product-images/9653/2.webp", "/api/product-images/9653/3.webp"]
+      : ["/api/product-images/Z8038/1.webp", "/api/product-images/Z8038/2.webp"];
     for (const color of ["White", "Black"]) {
       const photos = [1, 2].map(n => "/api/product-images/" + sku + "/" + n + ".jpg");
+      const whiteGallery = sku === "9653" ? [...curated, ...photos] : curated;
+      const expected = color === "White" ? whiteGallery : photos;
       const controller = load("backend/controllers/productsController.js", {
         "../database/pool": {
           /** Supplies joined image rows for one variant, including two registered cloud photos. */
@@ -210,7 +215,7 @@ test("shirt catalog routes preserve registered cloud images for every color", as
         const response = await controller[method]({ params });
         assert.equal(response.status, 200);
         const result = await response.json();
-        assert.deepEqual(method === "getProductById" ? result.variants[0].images : result[0].photos, photos);
+        assert.deepEqual(method === "getProductById" ? result.variants[0].images : result[0].photos, expected);
       }
     }
   }

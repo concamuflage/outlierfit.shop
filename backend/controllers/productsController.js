@@ -1,8 +1,24 @@
 const pool = require("../database/pool");
 
-/** Collects registered cloud photos, e.g. /api/product-images/9653/1.jpg after catalog migration. */
+const whiteCottonShirtPhotos = [
+  "/api/product-images/9653/1.webp",
+  "/api/product-images/9653/2.webp",
+  "/api/product-images/9653/3.webp",
+];
+const whiteShortSleevePhotos = [
+  "/api/product-images/Z8038/1.webp",
+  "/api/product-images/Z8038/2.webp",
+];
+
+/** Prioritizes restored bucket photos, e.g. white Z8038 uses its two modeled WebP views. */
 function addProductImages(images, row) {
-  // Stored links identify published images. Static /products overrides can point to absent release files.
+  if (row.sku === "Z8038" && row.color === "White") {
+    for (const photo of whiteShortSleevePhotos) images.add(photo);
+    return;
+  }
+  if (row.sku === "9653" && row.color === "White") {
+    for (const photo of whiteCottonShirtPhotos) images.add(photo);
+  }
   if (row.image_link) images.add(row.image_link);
 }
 
@@ -158,7 +174,7 @@ exports.getProductById = async (req) => {
 
 
 
-/** Lists products in a style with USD prices and gallery covers, e.g. /api/product-images/9653/1.jpg for Shirts. */
+/** Lists products in a style with USD prices and gallery covers, e.g. /api/product-images/9653/1.webp for Shirts. */
 exports.getProductsByStyleName = async (req) => {
   try {
     const { styleName } = req.params;
@@ -233,7 +249,7 @@ exports.getProductsByStyleName = async (req) => {
   }
 };
 
-/** Lists the catalog with recorded USD prices and case-specific covers, e.g. /api/product-images/9653/1.jpg for the white shirt. */
+/** Lists the catalog with recorded USD prices and case-specific covers, e.g. /api/product-images/9653/1.webp for the white shirt. */
 exports.getAllProducts = async () => {
   try {
     const result = await pool.query(
